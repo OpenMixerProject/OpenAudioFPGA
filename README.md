@@ -14,7 +14,6 @@ rtl/periph/                    vendor-neutral building blocks for the console la
 rtl/aes50/                     AES50 core
 ext/AES67/                     AES67 core (only for builds with AES67)
 litex_soc/                     control SoC generator (LiteX) and the SPIBone fork
-driver/spibone/                Linux driver of the control bus (host side)
 ```
 
 ## The generic core
@@ -51,7 +50,7 @@ burst-capable SPIBone fork in `litex_soc/spi_bone.py`. LiteX and migen are pinne
 | `0x90000000` | 128 KiB | AES67 core (register window of its `aes67_bridge` `csr.csv`) |
 
 
-On Linux the bus belongs to the `spibone` kernel driver in `driver/spibone` (`/dev/spibone0`),
+On Linux the bus belongs to the `spibone` kernel driver [wishbone-spi](https://github.com/OpenMixerProject/wishbone-spi),
 which also configures the FPGA over the same SPI link and creates client devices from its
 DT child nodes, e.g. the AES67 netdev (`aes67_eth` of the AES67 project).
 ## X32

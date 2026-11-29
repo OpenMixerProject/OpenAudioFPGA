@@ -6,8 +6,6 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # OpenAudioFPGA: fork of litex/soc/cores/spi/spi_bone.py with the burst commands 0x02 / 0x03
-# (with_burst), taken over from the AES67 project (litex_soc/spi_bone.py). This copy is the
-# one OpenAudioFPGA builds (litex_soc/generate.py); the host side is driver/spibone.
 
 from migen import *
 from migen.fhdl.specials import Tristate, TSTriple

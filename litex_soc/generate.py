@@ -14,9 +14,7 @@ undefined data): check core_info.aes67 before using the AES67 window (without AE
 answers with a bus error at once).
 
 SPIBone is the burst-capable fork in litex_soc/spi_bone.py (commands 0x02 / 0x03); the host
-side is the Linux bus driver in driver/spibone. Nothing here needs the AES67 repository. The
-AES67 core keeps the window of the standalone AES67 SPIBone bridge, so the csr.csv of the AES67
-aes67_bridge target (and everything built on it) is unchanged.
+side is the Linux bus driver spibone (repository wishbone-spi).
 
 Usage (LiteX and migen as pinned in litex_soc/requirements.txt, see litex_soc/setup_venv.sh):
 
