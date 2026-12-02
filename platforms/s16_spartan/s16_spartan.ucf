@@ -94,53 +94,32 @@ NET "PHY_nRST" SLEW = SLOW;
 NET "a_rmii_*" SLEW = FAST;
 NET "b_rmii_*" SLEW = FAST;
 
-# timing (as x32_spartan.ucf / x32_spartan_aes67.ucf, hierarchy u_s16)
+# timing, as platforms/x32_spartan/x32_spartan.ucf (hierarchy u_s16)
 NET "FPGACLK" CLOCK_DEDICATED_ROUTE = FALSE;
 NET "FPGACLK" TNM_NET = "FPGACLK";
 NET "PLL_OUT" CLOCK_DEDICATED_ROUTE = FALSE;
 NET "PLL_OUT" TNM_NET = "PLL_OUT";
+# 512 fs / 256 fs clocks of the divider in rtl/core/audioclk.vhd (net names as XST generates them:
+# hierarchy path + register name + "1"). ngdbuild stops if they do not match the netlist.
 NET "u_s16/u_core/u_audioclk/clk_a1" TNM_NET = "clk_fs512";
 NET "u_s16/u_core/u_audioclk/clk_b1" TNM_NET = "clk_fs256";
 TIMESPEC TS_FPGACLK = PERIOD "FPGACLK" 16 MHz HIGH 50 %;
 TIMESPEC TS_PLL_OUT = PERIOD "PLL_OUT" 49.152 MHz HIGH 50 %;
 TIMESPEC TS_clk_fs512 = PERIOD "clk_fs512" 24.576 MHz HIGH 50 %;
 TIMESPEC TS_clk_fs256 = PERIOD "clk_fs256" 12.288 MHz HIGH 50 %;
+# The 50 MHz DCM outputs are derived from FPGACLK, so ISE times 16 MHz <-> 50 MHz as one
+# synchronous clock (requirement 2.5 ns). They are asynchronous, as in the clock groups of
+# x32_lattice/openx32.sdc. This also covers the reset "online" of the 16 MHz domain, which drives
+# asynchronous resets in the other domains (x32_lattice: BLOCK RESETPATHS).
+# ISE derives no PERIOD for the DCM outputs once the TNM "FPGACLK" is used in a FROM:TO (the
+# TIGs), so the PERIOD of these groups is given explicitly (dcm2: CLKFX = 16 MHz * 25 / 8).
+# Note: "TS_FPGACLK * 3.125" multiplies the frequency, i.e. 62.5 ns / 3.125 = 20 ns.
 NET "clk_50MHz" TNM_NET = "clk_50MHz";
 NET "clk_50MHz_inv" TNM_NET = "clk_50MHz_inv";
 TIMESPEC TS_clk_50MHz = PERIOD "clk_50MHz" TS_FPGACLK * 3.125 HIGH 50 %;
 TIMESPEC TS_clk_50MHz_inv = PERIOD "clk_50MHz_inv" TS_FPGACLK * 3.125 PHASE 10 ns HIGH 50 %;
 TIMESPEC TS_TIG_16_TO_50 = FROM "FPGACLK" TO "clk_50MHz" TIG;
 TIMESPEC TS_TIG_50_TO_16 = FROM "clk_50MHz" TO "FPGACLK" TIG;
+
+# reset pulse of the startup sequence (16 MHz domain, 62 us long) into the IO registers of the 50 MHz domain
 NET "u_s16/u_reset/global_rst" TIG;
-
-# AES67-only timing (excluded by create_project.tcl for the AES50 target).
-NET "clk_100MHz" TNM_NET = "clk_100MHz";
-TIMESPEC TS_clk_100MHz = PERIOD "clk_100MHz" TS_FPGACLK * 6.25 HIGH 50 %;
-TIMESPEC TS_TIG_16_TO_100 = FROM "FPGACLK" TO "clk_100MHz" TIG;
-TIMESPEC TS_TIG_100_TO_16 = FROM "clk_100MHz" TO "FPGACLK" TIG;
-TIMESPEC TS_TIG_50_TO_100 = FROM "clk_50MHz" TO "clk_100MHz" TIG;
-TIMESPEC TS_TIG_100_TO_50 = FROM "clk_100MHz" TO "clk_50MHz" TIG;
-TIMESPEC TS_TIG_100_TO_FS512 = FROM "clk_100MHz" TO "clk_fs512" TIG;
-TIMESPEC TS_TIG_FS512_TO_100 = FROM "clk_fs512" TO "clk_100MHz" TIG;
-NET "u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/mii_converters_inst/rmiigen.rmii_phy_if_inst/mac_mii_rxc" TNM_NET = "aes67_mii_clk";
-NET "u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/mii_converters_inst/rmiigen.rmii_phy_if_inst/mac_mii_txc" TNM_NET = "aes67_mii_clk";
-TIMESPEC TS_aes67_mii_clk = PERIOD "aes67_mii_clk" 25 MHz HIGH 50 %;
-TIMESPEC TS_TIG_100_TO_MII = FROM "clk_100MHz" TO "aes67_mii_clk" TIG;
-TIMESPEC TS_TIG_MII_TO_100 = FROM "aes67_mii_clk" TO "clk_100MHz" TIG;
-
-TIMEGRP "aes67_media_mult_src" = MULTS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/media_clock_nsec_latch*");
-TIMEGRP "aes67_media_mult_dst" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/media_mult_reg*");
-TIMESPEC TS_aes67_media_mult = FROM "aes67_media_mult_src" TO "aes67_media_mult_dst" 20 ns;
-
-# Multicycle paths of the hardware PTP servo on the 100 MHz clock; the AES67 RTL
-# stays unchanged.
-# PI loop: the state machine advances every fourth clock (pi_wait_state = 3), so
-# pi_input is stable for four clocks before PI_MULT captures the products.
-TIMEGRP "aes67_servo_pi_in" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_input*");
-TIMEGRP "aes67_servo_pi_mult" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_mult_*");
-TIMESPEC TS_aes67_servo_pi_mult = FROM "aes67_servo_pi_in" TO "aes67_servo_pi_mult" 40 ns;
-# NCO moving average: the accumulator loads on a rising edge of data_valid,
-# which comes at most every second clock. data_i -> accumulator stays single cycle.
-TIMEGRP "aes67_nco_avg_state" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/accumulator<*>") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/delay_line*");
-TIMEGRP "aes67_nco_avg_acc" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/accumulator<*>");
-TIMESPEC TS_aes67_nco_avg = FROM "aes67_nco_avg_state" TO "aes67_nco_avg_acc" 20 ns;

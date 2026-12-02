@@ -16,6 +16,11 @@
 -- Only what is specific to the Spartan-3A board: pins (names as in s16_spartan.ucf),
 -- DCMs, clock buffers, RMII IO registers and DDR clock outputs (the IP of
 -- platforms/x32_spartan/ip). Everything else is consoles/s16/s16_common.vhd.
+-- Structure and generics as platforms/x32_spartan/x32_spartan.vhd.
+--
+-- AES67 (G_AES67): create_project.tcl reads the default below and adds the
+-- AES67 sources (ext/AES67) exactly when it is true; its arguments aes67 /
+-- noaes67 override it.
 --
 -- Control bus: the STM32 uses the SPI pins it shares with the configuration flash
 -- (PA5 / PA7 / PA6 = R14 / P10 / T14) and SEL0_FPGA (PC0, R5) as chip select. The
@@ -28,7 +33,10 @@ library unisim;
 use unisim.vcomponents.all;
 
 entity s16_spartan is
-	generic (G_AES50 : boolean := false);
+	generic (
+		G_AES50_PORTS	: natural range 0 to 2 := 1;
+		G_AES67			: boolean := true				-- AES67 core on the port after the AES50 cores
+	);
 	port (
 		FPGACLK			: in  std_logic;	-- 16 MHz
 
@@ -137,7 +145,7 @@ begin
 			LOCKED_OUT => open);
 
 	-- 100 MHz system clock of the AES67 core
-	gen_aes67_clock : if not G_AES50 generate
+	gen_dcm100 : if G_AES67 generate
 		u_dcm100 : entity work.dcm1
 			port map (
 				CLKIN_IN => FPGACLK,
@@ -146,7 +154,8 @@ begin
 				CLK0_OUT => open,
 				LOCKED_OUT => open);
 	end generate;
-	gen_no_aes67_clock : if G_AES50 generate
+
+	gen_no_dcm100 : if not G_AES67 generate
 		clk_100MHz <= '0';
 	end generate;
 
@@ -220,7 +229,10 @@ begin
 	-- console logic
 	------------------------------------------------------------------------
 	u_s16 : entity work.s16_common
-		generic map (G_AES50 => G_AES50)
+		generic map (
+			G_AES50_PORTS => G_AES50_PORTS,
+			G_AES67 => G_AES67,
+			G_PLATFORM_ID => 3)
 		port map (
 			clk_16m_i => FPGACLK,
 			clk_50m_i => clk_50MHz,
@@ -274,22 +286,7 @@ begin
 	AD0_FSYNC <= tdm_fs;
 	DA_MCLK <= clk_12_288MHz;
 	DA_BCLK <= clk_12_288MHz;
-	gen_aes67_dac_fsync : if not G_AES50 generate
-		DA_FSYNC <= tdm_fs;
-	end generate;
-	gen_aes50_dac_fsync : if G_AES50 generate
-		-- CS4385 TDM expects a 1–7 BCLK pulse, not a half-frame high.
-		-- Keep the existing start edge and end it two BCLKs later.
-		signal delayed_fs : std_logic_vector(7 downto 0) := (others => '0');
-	begin
-		process (clk_49_152MHz)
-		begin
-			if rising_edge(clk_49_152MHz) then
-				delayed_fs <= delayed_fs(6 downto 0) & tdm_fs;
-			end if;
-		end process;
-		DA_FSYNC <= tdm_fs and not delayed_fs(7);
-	end generate;
+	DA_FSYNC <= tdm_fs;
 	HP_MCLK <= clk_12_288MHz;
 	AD_nRESET <= conv_nrst;
 	DA_nRESET <= conv_nrst;

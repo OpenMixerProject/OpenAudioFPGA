@@ -1,0 +1,57 @@
+NET "clk_100MHz" TNM_NET = "clk_100MHz";
+TIMESPEC TS_clk_100MHz = PERIOD "clk_100MHz" TS_FPGACLK * 6.25 HIGH 50 %;
+TIMESPEC TS_TIG_16_TO_100 = FROM "FPGACLK" TO "clk_100MHz" TIG;
+TIMESPEC TS_TIG_100_TO_16 = FROM "clk_100MHz" TO "FPGACLK" TIG;
+TIMESPEC TS_TIG_50_TO_100 = FROM "clk_50MHz" TO "clk_100MHz" TIG;
+TIMESPEC TS_TIG_100_TO_50 = FROM "clk_100MHz" TO "clk_50MHz" TIG;
+
+TIMESPEC TS_TIG_100_TO_FS512 = FROM "clk_100MHz" TO "clk_fs512" TIG;
+TIMESPEC TS_TIG_FS512_TO_100 = FROM "clk_fs512" TO "clk_100MHz" TIG;
+
+NET "u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/mii_converters_inst/rmiigen.rmii_phy_if_inst/mac_mii_rxc" TNM_NET = "aes67_mii_clk";
+NET "u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/mii_converters_inst/rmiigen.rmii_phy_if_inst/mac_mii_txc" TNM_NET = "aes67_mii_clk";
+TIMESPEC TS_aes67_mii_clk = PERIOD "aes67_mii_clk" 25 MHz HIGH 50 %;
+TIMESPEC TS_TIG_100_TO_MII = FROM "clk_100MHz" TO "aes67_mii_clk" TIG;
+TIMESPEC TS_TIG_MII_TO_100 = FROM "aes67_mii_clk" TO "clk_100MHz" TIG;
+
+TIMEGRP "aes67_media_mult_src" = MULTS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/media_clock_nsec_latch*");
+TIMEGRP "aes67_media_mult_dst" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/media_mult_reg*");
+TIMESPEC TS_aes67_media_mult = FROM "aes67_media_mult_src" TO "aes67_media_mult_dst" 20 ns;
+
+# Hardware PTP (G_AES67_HW_PTP): paths that have more than one 100 MHz period by construction. The
+# X32 does not have them (PTP on the host), the ECP5 of the DLS32 meets them in one period. These
+# are the exceptions of ext/AES67/FPGA/sdc/ptp.sdc (the constraints the AES67 core brings for its
+# own boards), as far as they still match the code; group names must not end in "_*", that does not
+# match the bus registers of the netlist.
+#
+# ptpv2_servo, PI loop: its state machine only advances when pi_wait_state = 3.
+TIMEGRP "aes67_servo_pi" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_input*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_mult_*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_proportional*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_int_update*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_sum_raw*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/integral_sum*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/freq_correction*");
+TIMESPEC TS_aes67_servo_pi = FROM FFS TO "aes67_servo_pi" 20 ns;
+# ... except the frequency seed, which is taken over in the clock after freq_seed_pulse.
+TIMEGRP "aes67_servo_seed" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/freq_seed_ppb*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/freq_seed_pulse*");
+TIMESPEC TS_aes67_servo_seed_use = FROM "aes67_servo_seed" TO "aes67_servo_pi" 10 ns;
+# ptpv2_servo, frequency seed at the end of the warmup: freq_seed_ppb is taken over one clock
+# after INP_ACTION. inp_offset is loaded in INP_IDLE, three clocks earlier; first_offset at the
+# first sample of the warmup (one clock earlier only if servo_warmup_samples is 2, default 16);
+# current_log_interval changes with the message interval of the master. ptp.sdc gives 4 periods.
+TIMEGRP "aes67_servo_seed_in" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/inp_offset*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/first_offset*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/current_log_interval*");
+TIMESPEC TS_aes67_servo_seed = FROM "aes67_servo_seed_in" TO "aes67_servo_seed" 20 ns;
+# wallclock_nco: ppb_adj_reg is written every second clock (nco_ppb_adj_wait).
+TIMEGRP "aes67_nco_ppb_adj" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/ppb_adj_reg*");
+TIMESPEC TS_aes67_nco_ppb_adj = FROM FFS TO "aes67_nco_ppb_adj" 20 ns;
+# average, not in ptp.sdc: accumulator, delay line and its pointer only change on a rising edge
+# of data_valid, which needs a low clock in between, so at most every second clock. data_i ->
+# accumulator stays a single period. Three instances: NCO, and the two path delay averages.
+TIMEGRP "aes67_nco_avg_state" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/accumulator*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/delay_line*");
+TIMEGRP "aes67_nco_avg_acc" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/accumulator*");
+TIMESPEC TS_aes67_nco_avg = FROM "aes67_nco_avg_state" TO "aes67_nco_avg_acc" 20 ns;
+TIMEGRP "aes67_s2m_avg_state" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.s2m_average_inst/accumulator*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.s2m_average_inst/delay_line*");
+TIMEGRP "aes67_s2m_avg_acc" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.s2m_average_inst/accumulator*");
+TIMESPEC TS_aes67_s2m_avg = FROM "aes67_s2m_avg_state" TO "aes67_s2m_avg_acc" 20 ns;
+TIMEGRP "aes67_m2s_avg_state" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.m2s_average_inst/accumulator*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.m2s_average_inst/delay_line*");
+TIMEGRP "aes67_m2s_avg_acc" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.m2s_average_inst/accumulator*");
+TIMESPEC TS_aes67_m2s_avg = FROM "aes67_m2s_avg_state" TO "aes67_m2s_avg_acc" 20 ns;
+# ptpv2_bmc: the dataset comparators are registered, the state machine waits one clock
+# (update_wait_r) before it uses them.
+TIMEGRP "aes67_bmc_cmp" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_bmc/ann_better_r") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_bmc/ext_beats_self_r");
+TIMESPEC TS_aes67_bmc_cmp = FROM FFS TO "aes67_bmc_cmp" 20 ns;

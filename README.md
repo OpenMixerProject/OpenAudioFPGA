@@ -91,7 +91,7 @@ oscillator (x3.072).
 ### Building
 
 ```
-./build.sh lattice | xilinx | all
+./build.sh lattice | xilinx | all | dls32 | s16
 ```
 
 builds the bit files and prints resource utilisation and timing of each platform. Bit files,
@@ -113,57 +113,51 @@ By hand:
 
 ## S16
 
-The S16 main board (P0AJA, XC3S1400A-4FTG256C) is an X32 main board without i.MX25, DSPs,
-expansion card and AUX codec. RMII, converters and the headphone DAC use the X32 balls; the
-CS2000 data line (T7), the control bus and the input card UART do not
-(`platforms/s16_spartan/s16_spartan.ucf`).
+Behringer S16 (P0AJA main board, XC3S1400A-4FTG256C): an X32 main board without i.MX25, DSPs,
+expansion card and AUX codec. `consoles/s16/s16_common.vhd` is the X32 console logic reduced to
+that; the network ports and the generics `G_AES50_PORTS` / `G_AES67` are used as on the X32
+(default: AES50 on port A, AES67 on port B, the CS2000 follows the AES67 core).
 
 * Control bus: SPIBone from the STM32F103 on the SPI pins it shares with the configuration flash
   (R14 / P10 / T14), chip select SEL0_FPGA (R5). MISO is only driven while selected.
-* AES67 on port A with `PTP_IN_SOFTWARE = false`: the STM32 cannot run a PTP stack, the FPGA does
-  PTP itself. The register map of its bridge keeps the hardware PTP CSRs
-  (`ext/AES67/litex_soc/build/aes67_bridge_xilinx_hwptp`).
-* The separate `s16_spartan_aes50` target is a 48 kHz cascade. Port A follows the
-  console clock through the CS2000; port B supplies that clock to the next box.
-  There is no runtime AES67/AES50 switch.
+* The STM32 runs no PTP stack, so the AES67 core does PTP itself (`G_AES67_HW_PTP`, as on the
+  DLS32). Its bridge keeps the hardware PTP registers
+  (`ext/AES67/litex_soc/build/aes67_bridge_xilinx_hwptp`), and `s16_spartan_aes67.ucf` has the
+  multi-cycle paths of the PTP servo that the X32 does not need.
 * Gain / phantom: USART2 TX of the STM32 (P11) goes straight to the input cards (C6).
+* The IP of `platforms/x32_spartan/ip` is shared.
 
 | Line | Sources | Destinations |
 |---|---|---|
 | 0 | inputs 1-8 (AD0_DATA0) | line outputs 1-8 (DA_DATA0) |
 | 1 | inputs 9-16 (AD0_DATA1) | DA_DATA1 |
 | 2 | | headphones L / R (channels 1 / 2) |
-| 3 - 6 | AES67 RX (AES67 image) | AES67 TX (AES67 image) |
-| 3 - 8 | AES50 A RX (AES50 image) | AES50 A TX (AES50 image) |
-| 9 - 14 | AES50 B RX (AES50 image) | AES50 B TX (AES50 image) |
+| 3 ... | AES50 cores, 6 lines each | |
+| then | AES67 core, 4 lines | |
 
 ```
 ./build.sh s16
 ```
 
-### Spartan AES50 cascade target
+Not run on hardware yet. The pins are from the service manual; which input card is on which
+data line and the slot order within a line are not measured.
 
-With ISE 14.7 and the `rtl/aes50` and `ext/AES67` submodules initialized:
+## DLS32 (S32 / DL32)
 
-```sh
-litex_soc/.venv/bin/python litex_soc/generate.py --family xilinx
-cd platforms/s16_spartan
-xtclsh create_project.tcl aes50 build
+Behringer S32 / Midas DL32 stage box (Lattice ECP5 LFE5U-25F, GD32F303 housekeeping MCU).
+`consoles/dls32/dls32_common.vhd`: startup sequence, CS2000 setup, UltraNet and the core. One
+AES67 port (AES50 A) with PTP in the FPGA (`G_AES67_HW_PTP`), no AES50 core. The MCU is the
+SPIBone master on the control bus and releases the converter resets through `core_config`
+(bit 0 A/D, bit 1 D/A).
+
+| Line | Sources | Destinations |
+|---|---|---|
+| 0 - 1 | A/D 1-16 | D/A 1-16 |
+| 2 - 3 | A/D 17-32 | UltraNet P16 A / B |
+| 4 - 7 | AES67 RX | AES67 TX |
+
+```
+./build.sh dls32
 ```
 
-The ISE project and output go in `build-aes50/`. Only the AES67 type packages
-are needed, not the PTP core or its LiteX bridge. Pair with the updated
-OpenStagebox S16 controller. It programs the matrix as in §4.2 of the
-[S16 manual](https://www.markertek.com/Attachments/Manuals/Behringer/S16-Manual.pdf):
-A TX 1–16 are local inputs, A TX 17–48 are B RX 1–32, and B TX repeats
-all 48 channels of A RX. Taking a bank for the local XLRs does not remove it
-from B TX. The cores cross-connect their auxiliary data lanes without local
-preamp-command handling or address translation. Stock auxiliary compatibility
-is unverified.
-
-`core_info` is `0x03020f0f`; `core_status` at `0x80c` reports A/B activity
-in bits 0/1 (AES50 sync health, RMII receive/TX activity and a running
-TDM frame clock). This is not a direct CS2000 lock readback. The sync pins
-match the P0AJA service schematic and stock I/O directions. Clock recovery,
-converter timing and stock-device interoperability still need a hardware
-bench test. No Lattice target is implied.
+writes `build/dls32_lattice.bit`. Runs on an S32 (AES67 streams, A/D, D/A).

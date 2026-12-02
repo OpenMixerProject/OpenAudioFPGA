@@ -89,7 +89,6 @@ _io = [
         Subsignal("info",    Pins(32)),
         Subsignal("version", Pins(32)),
         Subsignal("config",  Pins(8)),
-        Subsignal("status",  Pins(8)),
     ),
 ] + [_wb_pads(f"{name}_wb") for name, _, _ in WB_SLAVES]
 
@@ -145,7 +144,6 @@ class CoreCSRs(LiteXModule):
         ], description="Build information (VHDL generics).")
         self.version = CSRStatus(32, description="Gateware version (VHDL constant).")
         self.config = CSRStorage(8, description="Configuration bits (cfg_bits_o of the core; was address 255 of the old routing SPI protocol).")
-        self.status = CSRStatus(8, description="Platform status (status_i of the core).")
 
         # # #
 
@@ -158,7 +156,6 @@ class CoreCSRs(LiteXModule):
             self.info.fields.platform.eq(pads.info[24:32]),
             self.version.status.eq(pads.version),
             pads.config.eq(self.config.storage),
-            self.status.status.eq(pads.status),
         ]
 
 

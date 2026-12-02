@@ -129,37 +129,21 @@ vm() {
 		"${ISE_VM_USER:-ise}@$ISE_VM_HOST" "$@" </dev/null
 }
 
-build_xilinx() {
+build_xilinx() {	# build_xilinx <platform>
 	local settings="${ISE_VM_SETTINGS:-/opt/Xilinx/14.7/ISE_DS/settings64.sh}"
 	# a leading ~ is the home directory in the VM
-	local dir="${ISE_VM_REPO/#\~/\$HOME}/platforms/x32_spartan"
+	local dir="${ISE_VM_REPO/#\~/\$HOME}/platforms/$1"
 	local aes67_env=""
 	[ -n "${ISE_VM_AES67_DIR:-}" ] && aes67_env="AES67_DIR=\"${ISE_VM_AES67_DIR/#\~/\$HOME}\" "
 	vm "source \"$settings\" >/dev/null && cd \"$dir\" && rm -rf build && ${aes67_env}xtclsh create_project.tcl build" \
-		>"$OUT/x32_spartan.log" 2>&1
+		>"$OUT/$1.log" 2>&1
 	local rc=$?
 	# ISE reports success in the log, xtclsh does not return it
-	grep -q 'Process "Generate Programming File" completed successfully' "$OUT/x32_spartan.log" || rc=1
-	vm "cat \"$dir/build/x32_spartan_map.mrp\"" >"$OUT/x32_spartan.mrp" 2>/dev/null
-	vm "cat \"$dir/build/x32_spartan.twr\"" >"$OUT/x32_spartan.twr" 2>/dev/null
-	vm "cat \"$dir/build/x32_spartan.bit\"" >"$OUT/x32_spartan.bit" 2>/dev/null
-	[ -s "$OUT/x32_spartan.bit" ] || { rm -f "$OUT/x32_spartan.bit"; rc=1; }
-	return $rc
-}
-
-build_s16() {
-	local settings="${ISE_VM_SETTINGS:-/opt/Xilinx/14.7/ISE_DS/settings64.sh}"
-	local dir="${ISE_VM_REPO/#\~/\$HOME}/platforms/s16_spartan"
-	local aes67_env=""
-	[ -n "${ISE_VM_AES67_DIR:-}" ] && aes67_env="AES67_DIR=\"${ISE_VM_AES67_DIR/#\~/\$HOME}\" "
-	vm "source \"$settings\" >/dev/null && cd \"$dir\" && rm -rf build && ${aes67_env}xtclsh create_project.tcl build" \
-		>"$OUT/s16_spartan.log" 2>&1
-	local rc=$?
-	grep -q 'Process "Generate Programming File" completed successfully' "$OUT/s16_spartan.log" || rc=1
-	vm "cat \"$dir/build/s16_spartan_map.mrp\"" >"$OUT/s16_spartan.mrp" 2>/dev/null
-	vm "cat \"$dir/build/s16_spartan.twr\"" >"$OUT/s16_spartan.twr" 2>/dev/null
-	vm "cat \"$dir/build/s16_spartan.bit\"" >"$OUT/s16_spartan.bit" 2>/dev/null
-	[ -s "$OUT/s16_spartan.bit" ] || { rm -f "$OUT/s16_spartan.bit"; rc=1; }
+	grep -q 'Process "Generate Programming File" completed successfully' "$OUT/$1.log" || rc=1
+	vm "cat \"$dir/build/$1_map.mrp\"" >"$OUT/$1.mrp" 2>/dev/null
+	vm "cat \"$dir/build/$1.twr\"" >"$OUT/$1.twr" 2>/dev/null
+	vm "cat \"$dir/build/$1.bit\"" >"$OUT/$1.bit" 2>/dev/null
+	[ -s "$OUT/$1.bit" ] || { rm -f "$OUT/$1.bit"; rc=1; }
 	return $rc
 }
 
@@ -210,6 +194,7 @@ fi
 rc_lattice=0
 rc_xilinx=0
 rc_dls32=0
+rc_s16=0
 pid_lattice=""
 pid_xilinx=""
 if [ $do_lattice -eq 1 ]; then
@@ -226,22 +211,20 @@ fi
 if [ $do_xilinx -eq 1 ]; then
 	rm -f "$OUT"/x32_spartan.*
 	echo "Xilinx:  building x32_spartan in the VM $ISE_VM_HOST (log: build/x32_spartan.log) ..."
-	build_xilinx & pid_xilinx=$!
+	build_xilinx x32_spartan & pid_xilinx=$!
+fi
+if [ $do_s16 -eq 1 ]; then
+	rm -f "$OUT"/s16_spartan.*
+	echo "Xilinx:  building s16_spartan in the VM $ISE_VM_HOST (log: build/s16_spartan.log) ..."
+	build_xilinx s16_spartan
+	rc_s16=$?
 fi
 [ -n "$pid_lattice" ] && { wait "$pid_lattice"; rc_lattice=$?; }
 [ -n "$pid_xilinx" ] && { wait "$pid_xilinx"; rc_xilinx=$?; }
 
-if [ $do_s16 -eq 1 ]; then
-	rm -f "$OUT"/s16_spartan.*
-	echo "Xilinx:  building s16_spartan in the VM $ISE_VM_HOST (log: build/s16_spartan.log) ..."
-	build_s16
-	rc=$?
-	report s16_spartan "S16 / Xilinx Spartan-3A XC3S1400A" $rc xilinx
-	exit $rc
-fi
-
 [ $do_lattice -eq 1 ] && report x32_lattice "X32 / Lattice ECP5 LFE5U-25F" $rc_lattice lattice
 [ $do_xilinx -eq 1 ] && report x32_spartan "X32 / Xilinx Spartan-3A XC3S1400A" $rc_xilinx xilinx
 [ $do_dls32 -eq 1 ] && report dls32_lattice "DLS32 (S32 / DL32) / Lattice ECP5 LFE5U-25F" $rc_dls32 lattice
+[ $do_s16 -eq 1 ] && report s16_spartan "S16 / Xilinx Spartan-3A XC3S1400A" $rc_s16 xilinx
 
-[ $rc_lattice -eq 0 ] && [ $rc_xilinx -eq 0 ] && [ $rc_dls32 -eq 0 ]
+[ $rc_lattice -eq 0 ] && [ $rc_xilinx -eq 0 ] && [ $rc_dls32 -eq 0 ] && [ $rc_s16 -eq 0 ]
