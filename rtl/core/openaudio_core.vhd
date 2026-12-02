@@ -42,7 +42,8 @@
 --
 -- The network cores are instantiated here, but they keep their own source
 -- trees: rtl/aes50 for AES50, the AES67 repository for AES67 (component
--- aes67_openaudiofpga). Without G_AES67 the AES67 sources are not needed.
+-- aes67_openaudiofpga). Without G_AES67 only the configuration packages of the
+-- AES67 repository are needed (system_cfg_pkg and the packages it uses).
 -- Which vendor variant of their IO / RAM / SoC files is used is decided by the
 -- file list of the platform, not here.
 --
@@ -67,6 +68,8 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
+use work.system_cfg_pkg.all;
+
 entity openaudio_core is
 	generic (
 		-- matrix size
@@ -86,7 +89,10 @@ entity openaudio_core is
 		-- AES67
 		G_AES67					: boolean := false;		-- with AES67 core
 		G_AES67_FIRST_LINE		: natural := 20;		-- first of its 4 TDM lines
-		G_AES67_HW_PTP			: boolean := false;		-- true: PTP stack in the FPGA, false: on the host
+		G_AES67_HW_PTP			: boolean := false;	-- true: PTP stack in the FPGA, false: on the host
+		-- configuration of the AES67 core (system_cfg_pkg), e.g. PTP_IN_SOFTWARE
+		G_AES67_SYSCFG			: t_global_system_cfg :=
+			with_soc_type(with_ext_pll_mclk(global_system_cfg_x32, true), EXTERNAL_WB);
 
 		-- identification (CSR core_info)
 		G_PLATFORM_ID			: natural range 0 to 255 := 0;	-- 1 = X32 Lattice, 2 = X32 Spartan, 4 = DLS32 Lattice (S32 / DL32)
@@ -111,6 +117,7 @@ entity openaudio_core is
 		spi_mosi_i			: in  std_logic;
 		spi_miso_o			: out std_logic;			-- '0' while spi_ncs_i = '1'
 		cfg_bits_o			: out std_logic_vector(7 downto 0);	-- CSR core_config (clk50_i domain)
+		status_i			: in std_logic_vector(7 downto 0) := (others => '0');
 
 		-- TDM8 lines
 		tdm_i				: in  std_logic_vector(G_TDM_LINES_IN - 1 downto 0);
@@ -145,6 +152,8 @@ entity openaudio_core is
 		aes50_uart_i		: in  std_logic_vector(G_AES50_PORTS - 1 downto 0) := (others => '1');
 		aes50_uart_o		: out std_logic_vector(G_AES50_PORTS - 1 downto 0);
 		aes50_ok_o			: out std_logic_vector(G_AES50_PORTS - 1 downto 0);
+		aes50_active_o		: out std_logic_vector(G_AES50_PORTS - 1 downto 0) := (others => '0');
+		aes50_pll_ref_o		: out std_logic_vector(G_AES50_PORTS - 1 downto 0) := (others => '0');
 
 		-- AES67 (unused without G_AES67, the outputs are '0' then)
 		-- RMII with clk50_i; registers on the control bus (0x90000000)
@@ -228,6 +237,7 @@ architecture rtl of openaudio_core is
 			core_info			: in  std_logic_vector(31 downto 0);
 			core_version		: in  std_logic_vector(31 downto 0);
 			core_config			: out std_logic_vector(7 downto 0);
+			core_status			: in std_logic_vector(7 downto 0);
 			routing_wb_adr		: out std_logic_vector(29 downto 0);
 			routing_wb_dat_w	: out std_logic_vector(31 downto 0);
 			routing_wb_dat_r	: in  std_logic_vector(31 downto 0);
@@ -256,6 +266,7 @@ architecture rtl of openaudio_core is
 	-- A component, so that the core compiles without the AES67 sources if not G_AES67.
 	component aes67_openaudiofpga
 		generic (
+			syscfg			: t_global_system_cfg;
 			hw_ptp			: boolean := false);
 		port (
 			sys_clk_i		: in  std_logic;
@@ -378,6 +389,7 @@ begin
 			core_info => core_info,
 			core_version => C_VERSION,
 			core_config => cfg_bits_o,
+			core_status => status_i,
 			routing_wb_adr => routing_m2s.adr,
 			routing_wb_dat_w => routing_m2s.dat,
 			routing_wb_dat_r => routing_s2m.dat,
@@ -506,10 +518,15 @@ begin
 		constant C_LINE	: natural := G_AES50_FIRST_LINE + C_AES50_LINES * k;
 		signal aes50_tdm_in		: std_logic_vector(6 downto 0);
 		signal aes50_tdm_out	: std_logic_vector(6 downto 0);
+		signal aes_ok : std_logic;
+		signal dbg : std_logic_vector(7 downto 0);
 	begin
 		aes50_tdm_in <= aes50_tdm_aux_i(k) & tdm_tx(C_LINE + C_AES50_LINES - 1 downto C_LINE);
 		tdm_rx(C_LINE + C_AES50_LINES - 1 downto C_LINE) <= aes50_tdm_out(C_AES50_LINES - 1 downto 0);
 		aes50_tdm_aux_o(k) <= aes50_tdm_out(6);
+		-- Debug bits 2/1 are TX started and the RX activity watchdog (clk50_i).
+		aes50_ok_o(k) <= aes_ok;
+		aes50_active_o(k) <= aes_ok and dbg(2) and dbg(1);
 
 		u_aes50 : entity work.aes50_core
 			generic map (
@@ -542,7 +559,7 @@ begin
 				-- the audio PLL is controlled by the layer above, the core only follows it
 				clk_1024xfs_from_pll_i => clk_fs1024_i,
 				pll_lock_n_i => '0',
-				clk_to_pll_o => open,
+				clk_to_pll_o => aes50_pll_ref_o(k),
 				pll_mult_value_o => open,
 				pll_init_busy_i => '0',
 				mclk_o => open,
@@ -556,9 +573,9 @@ begin
 				tdm_o => aes50_tdm_out,
 				i2s_i => '0',
 				i2s_o => open,
-				aes_ok_o => aes50_ok_o(k),
+				aes_ok_o => aes_ok,
 				rx_blk_drop_o => open,
-				dbg_o => open,
+				dbg_o => dbg,
 				uart_o => aes50_uart_o(k),
 				uart_i => aes50_uart_i(k),
 				debug_out_signal_pulse_len_i => C_AES50_10MS,
@@ -583,6 +600,7 @@ begin
 	begin
 		u_aes67 : aes67_openaudiofpga
 			generic map (
+				syscfg => G_AES67_SYSCFG,
 				hw_ptp => G_AES67_HW_PTP)
 			port map (
 				sys_clk_i => clk100_i,

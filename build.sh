@@ -6,6 +6,7 @@
 #   ./build.sh dls32        S32 / DL32 stage box with Lattice ECP5 (Diamond)
 #   ./build.sh xilinx       X32 with Spartan-3A     (ISE 14.7, runs over SSH in the ISE VM)
 #   ./build.sh all          both X32 variants, in parallel
+#   ./build.sh s16          Behringer S16 with Spartan-3A (ISE 14.7 in the ISE VM, like xilinx)
 #   ./build.sh litex        only the LiteX components (register maps), no FPGA build
 #
 # Before the FPGA builds the LiteX components are generated for both families: the
@@ -70,6 +71,12 @@ generate_soc() {
 		--no-ctrl-csr --output-dir "$ROOT/ext/AES67/litex_soc/build/aes67_bridge_lattice_hwptp" \
 		>>"$OUT/aes67_bridge.log" 2>&1 \
 		|| { tail -20 "$OUT/aes67_bridge.log"; die "AES67 generate.py (lattice, hardware PTP) failed"; }
+
+	# S16: the AES67 core runs PTP in the FPGA, so its bridge keeps the hardware PTP CSRs
+	"$py" "$aes67" --target aes67_bridge --family xilinx --no-servo-csr --no-metering-csr \
+		--no-ctrl-csr --output-dir "$ROOT/ext/AES67/litex_soc/build/aes67_bridge_xilinx_hwptp" \
+		>>"$OUT/aes67_bridge.log" 2>&1 \
+		|| { tail -20 "$OUT/aes67_bridge.log"; die "AES67 generate.py (xilinx, hardware PTP) failed"; }
 
 	echo "LiteX:   generating the control SoC (log: build/litex_soc.log) ..."
 	"$py" "$ROOT/litex_soc/generate.py" --family all >"$OUT/litex_soc.log" 2>&1 \
@@ -140,6 +147,22 @@ build_xilinx() {
 	return $rc
 }
 
+build_s16() {
+	local settings="${ISE_VM_SETTINGS:-/opt/Xilinx/14.7/ISE_DS/settings64.sh}"
+	local dir="${ISE_VM_REPO/#\~/\$HOME}/platforms/s16_spartan"
+	local aes67_env=""
+	[ -n "${ISE_VM_AES67_DIR:-}" ] && aes67_env="AES67_DIR=\"${ISE_VM_AES67_DIR/#\~/\$HOME}\" "
+	vm "source \"$settings\" >/dev/null && cd \"$dir\" && rm -rf build && ${aes67_env}xtclsh create_project.tcl build" \
+		>"$OUT/s16_spartan.log" 2>&1
+	local rc=$?
+	grep -q 'Process "Generate Programming File" completed successfully' "$OUT/s16_spartan.log" || rc=1
+	vm "cat \"$dir/build/s16_spartan_map.mrp\"" >"$OUT/s16_spartan.mrp" 2>/dev/null
+	vm "cat \"$dir/build/s16_spartan.twr\"" >"$OUT/s16_spartan.twr" 2>/dev/null
+	vm "cat \"$dir/build/s16_spartan.bit\"" >"$OUT/s16_spartan.bit" 2>/dev/null
+	[ -s "$OUT/s16_spartan.bit" ] || { rm -f "$OUT/s16_spartan.bit"; rc=1; }
+	return $rc
+}
+
 # ---------------------------------------------------------------------------
 # summaries (build_summary.py)
 # ---------------------------------------------------------------------------
@@ -158,21 +181,23 @@ report() {	# report <name> <title> <rc> <family of build_summary.py>
 # ---------------------------------------------------------------------------
 [ $# -eq 1 ] || usage
 case "$1" in
-	lattice) do_lattice=1; do_xilinx=0; do_dls32=0 ;;
-	xilinx)  do_lattice=0; do_xilinx=1; do_dls32=0 ;;
-	dls32)   do_lattice=0; do_xilinx=0; do_dls32=1 ;;
-	all|both) do_lattice=1; do_xilinx=1; do_dls32=0 ;;
+	lattice) do_lattice=1; do_xilinx=0; do_dls32=0; do_s16=0 ;;
+	xilinx)  do_lattice=0; do_xilinx=1; do_dls32=0; do_s16=0 ;;
+	dls32)   do_lattice=0; do_xilinx=0; do_dls32=1; do_s16=0 ;;
+	s16)     do_lattice=0; do_xilinx=0; do_dls32=0; do_s16=1 ;;
+	all|both) do_lattice=1; do_xilinx=1; do_dls32=0; do_s16=0 ;;
 	litex)   mkdir -p "$OUT"; generate_soc; exit 0 ;;
 	*) usage ;;
 esac
 
 [ $do_lattice -eq 1 ] || [ $do_dls32 -eq 1 ] && check_lattice
 [ $do_xilinx -eq 1 ] && check_xilinx
+[ $do_s16 -eq 1 ] && check_xilinx
 
 mkdir -p "$OUT"
 generate_soc
 
-if [ $do_xilinx -eq 1 ]; then
+if [ $do_xilinx -eq 1 ] || [ $do_s16 -eq 1 ]; then
 	# SSH asks this helper for the password (it is read from the environment, not stored)
 	ISE_VM_PASSWORD="${ISE_VM_PASSWORD:-xilinx}"
 	ASKPASS="$(mktemp)"
@@ -205,6 +230,15 @@ if [ $do_xilinx -eq 1 ]; then
 fi
 [ -n "$pid_lattice" ] && { wait "$pid_lattice"; rc_lattice=$?; }
 [ -n "$pid_xilinx" ] && { wait "$pid_xilinx"; rc_xilinx=$?; }
+
+if [ $do_s16 -eq 1 ]; then
+	rm -f "$OUT"/s16_spartan.*
+	echo "Xilinx:  building s16_spartan in the VM $ISE_VM_HOST (log: build/s16_spartan.log) ..."
+	build_s16
+	rc=$?
+	report s16_spartan "S16 / Xilinx Spartan-3A XC3S1400A" $rc xilinx
+	exit $rc
+fi
 
 [ $do_lattice -eq 1 ] && report x32_lattice "X32 / Lattice ECP5 LFE5U-25F" $rc_lattice lattice
 [ $do_xilinx -eq 1 ] && report x32_spartan "X32 / Xilinx Spartan-3A XC3S1400A" $rc_xilinx xilinx
