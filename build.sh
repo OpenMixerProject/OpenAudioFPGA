@@ -3,13 +3,15 @@
 # Builds the bitstreams and prints a summary of resource utilisation and timing.
 #
 #   ./build.sh lattice      X32 with Lattice ECP5   (Diamond, runs on this machine)
+#   ./build.sh dls32        S32 / DL32 stage box with Lattice ECP5 (Diamond)
 #   ./build.sh xilinx       X32 with Spartan-3A     (ISE 14.7, runs over SSH in the ISE VM)
-#   ./build.sh all          both, in parallel
+#   ./build.sh all          both X32 variants, in parallel
 #   ./build.sh litex        only the LiteX components (register maps), no FPGA build
 #
 # Before the FPGA builds the LiteX components are generated for both families: the
 # register bridge of the AES67 core (ext/AES67/litex_soc/build/aes67_bridge_<family>/,
-# PTP servo and metering without CSRs) and the control SoC (litex_soc/build/).
+# PTP servo and metering without CSRs; aes67_bridge_lattice_hwptp/ with the registers of
+# the PTP stack in the FPGA, for the DLS32) and the control SoC (litex_soc/build/).
 #
 # Environment:
 #
@@ -64,6 +66,10 @@ generate_soc() {
 			>>"$OUT/aes67_bridge.log" 2>&1 \
 			|| { tail -20 "$OUT/aes67_bridge.log"; die "AES67 generate.py ($family) failed"; }
 	done
+	"$py" "$aes67" --target aes67_bridge --family lattice --no-servo-csr --no-metering-csr \
+		--no-ctrl-csr --output-dir "$ROOT/ext/AES67/litex_soc/build/aes67_bridge_lattice_hwptp" \
+		>>"$OUT/aes67_bridge.log" 2>&1 \
+		|| { tail -20 "$OUT/aes67_bridge.log"; die "AES67 generate.py (lattice, hardware PTP) failed"; }
 
 	echo "LiteX:   generating the control SoC (log: build/litex_soc.log) ..."
 	"$py" "$ROOT/litex_soc/generate.py" --family all >"$OUT/litex_soc.log" 2>&1 \
@@ -78,8 +84,8 @@ check_lattice() {
 	[ -x "$DIAMOND_DIR/bin/lin64/diamondc" ] || die "no bin/lin64/diamondc in DIAMOND_DIR=$DIAMOND_DIR"
 }
 
-build_lattice() {
-	local dir="$ROOT/platforms/x32_lattice" impl="$ROOT/platforms/x32_lattice/impl1"
+build_lattice() {	# build_lattice <platform>
+	local dir="$ROOT/platforms/$1" impl="$ROOT/platforms/$1/impl1"
 	rm -rf "$impl"
 	(
 		cd "$dir" || exit 1
@@ -89,11 +95,11 @@ build_lattice() {
 		# shellcheck disable=SC1091
 		source "$bindir/diamond_env" >/dev/null 2>&1
 		"$bindir/diamondc" build.tcl bit
-	) >"$OUT/x32_lattice.log" 2>&1
+	) >"$OUT/$1.log" 2>&1
 	local rc=$?
-	cp "$impl/x32_lattice_impl1.mrp" "$OUT/x32_lattice.mrp" 2>/dev/null
-	cp "$impl/x32_lattice_impl1.twr" "$OUT/x32_lattice.twr" 2>/dev/null
-	cp "$impl/x32_lattice_impl1.bit" "$OUT/x32_lattice.bit" 2>/dev/null
+	cp "$impl/$1_impl1.mrp" "$OUT/$1.mrp" 2>/dev/null
+	cp "$impl/$1_impl1.twr" "$OUT/$1.twr" 2>/dev/null
+	cp "$impl/$1_impl1.bit" "$OUT/$1.bit" 2>/dev/null
 	return $rc
 }
 
@@ -152,14 +158,15 @@ report() {	# report <name> <title> <rc> <family of build_summary.py>
 # ---------------------------------------------------------------------------
 [ $# -eq 1 ] || usage
 case "$1" in
-	lattice) do_lattice=1; do_xilinx=0 ;;
-	xilinx)  do_lattice=0; do_xilinx=1 ;;
-	all|both) do_lattice=1; do_xilinx=1 ;;
+	lattice) do_lattice=1; do_xilinx=0; do_dls32=0 ;;
+	xilinx)  do_lattice=0; do_xilinx=1; do_dls32=0 ;;
+	dls32)   do_lattice=0; do_xilinx=0; do_dls32=1 ;;
+	all|both) do_lattice=1; do_xilinx=1; do_dls32=0 ;;
 	litex)   mkdir -p "$OUT"; generate_soc; exit 0 ;;
 	*) usage ;;
 esac
 
-[ $do_lattice -eq 1 ] && check_lattice
+[ $do_lattice -eq 1 ] || [ $do_dls32 -eq 1 ] && check_lattice
 [ $do_xilinx -eq 1 ] && check_xilinx
 
 mkdir -p "$OUT"
@@ -177,12 +184,19 @@ fi
 
 rc_lattice=0
 rc_xilinx=0
+rc_dls32=0
 pid_lattice=""
 pid_xilinx=""
 if [ $do_lattice -eq 1 ]; then
 	rm -f "$OUT"/x32_lattice.*
 	echo "Lattice: building x32_lattice with Diamond (log: build/x32_lattice.log) ..."
-	build_lattice & pid_lattice=$!
+	build_lattice x32_lattice & pid_lattice=$!
+fi
+if [ $do_dls32 -eq 1 ]; then
+	rm -f "$OUT"/dls32_lattice.*
+	echo "Lattice: building dls32_lattice with Diamond (log: build/dls32_lattice.log) ..."
+	build_lattice dls32_lattice
+	rc_dls32=$?
 fi
 if [ $do_xilinx -eq 1 ]; then
 	rm -f "$OUT"/x32_spartan.*
@@ -194,5 +208,6 @@ fi
 
 [ $do_lattice -eq 1 ] && report x32_lattice "X32 / Lattice ECP5 LFE5U-25F" $rc_lattice lattice
 [ $do_xilinx -eq 1 ] && report x32_spartan "X32 / Xilinx Spartan-3A XC3S1400A" $rc_xilinx xilinx
+[ $do_dls32 -eq 1 ] && report dls32_lattice "DLS32 (S32 / DL32) / Lattice ECP5 LFE5U-25F" $rc_dls32 lattice
 
-[ $rc_lattice -eq 0 ] && [ $rc_xilinx -eq 0 ]
+[ $rc_lattice -eq 0 ] && [ $rc_xilinx -eq 0 ] && [ $rc_dls32 -eq 0 ]

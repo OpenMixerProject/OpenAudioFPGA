@@ -86,9 +86,10 @@ entity openaudio_core is
 		-- AES67
 		G_AES67					: boolean := false;		-- with AES67 core
 		G_AES67_FIRST_LINE		: natural := 20;		-- first of its 4 TDM lines
+		G_AES67_HW_PTP			: boolean := false;		-- true: PTP stack in the FPGA, false: on the host
 
 		-- identification (CSR core_info)
-		G_PLATFORM_ID			: natural range 0 to 255 := 0;	-- 1 = X32 Lattice, 2 = X32 Spartan
+		G_PLATFORM_ID			: natural range 0 to 255 := 0;	-- 1 = X32 Lattice, 2 = X32 Spartan, 4 = DLS32 Lattice (S32 / DL32)
 
 		-- audio clock tree (see audioclk.vhd). With the AES67 core the divider follows its
 		-- frame sync (PTP), else fs_sync_i.
@@ -254,6 +255,8 @@ architecture rtl of openaudio_core is
 	-- AES67 core (AES67 repository, FPGA/boards/integration/aes67_openaudiofpga.vhd).
 	-- A component, so that the core compiles without the AES67 sources if not G_AES67.
 	component aes67_openaudiofpga
+		generic (
+			hw_ptp			: boolean := false);
 		port (
 			sys_clk_i		: in  std_logic;
 			rst_n_i			: in  std_logic;
@@ -579,6 +582,8 @@ begin
 		constant C_LINE	: natural := G_AES67_FIRST_LINE;
 	begin
 		u_aes67 : aes67_openaudiofpga
+			generic map (
+				hw_ptp => G_AES67_HW_PTP)
 			port map (
 				sys_clk_i => clk100_i,
 				rst_n_i => aes67_rst_n_i,
