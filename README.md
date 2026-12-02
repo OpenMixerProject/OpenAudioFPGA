@@ -110,3 +110,60 @@ By hand:
   in `platforms/x32_lattice`.
 * Xilinx: `xtclsh create_project.tcl` in `platforms/x32_spartan` creates `build/x32_spartan.xise`,
   `xtclsh create_project.tcl build` also builds the bit file.
+
+## S16
+
+The S16 main board (P0AJA, XC3S1400A-4FTG256C) is an X32 main board without i.MX25, DSPs,
+expansion card and AUX codec. RMII, converters and the headphone DAC use the X32 balls; the
+CS2000 data line (T7), the control bus and the input card UART do not
+(`platforms/s16_spartan/s16_spartan.ucf`).
+
+* Control bus: SPIBone from the STM32F103 on the SPI pins it shares with the configuration flash
+  (R14 / P10 / T14), chip select SEL0_FPGA (R5). MISO is only driven while selected.
+* AES67 on port A with `PTP_IN_SOFTWARE = false`: the STM32 cannot run a PTP stack, the FPGA does
+  PTP itself. The register map of its bridge keeps the hardware PTP CSRs
+  (`ext/AES67/litex_soc/build/aes67_bridge_xilinx_hwptp`).
+* The separate `s16_spartan_aes50` target is a 48 kHz cascade. Port A follows the
+  console clock through the CS2000; port B supplies that clock to the next box.
+  There is no runtime AES67/AES50 switch.
+* Gain / phantom: USART2 TX of the STM32 (P11) goes straight to the input cards (C6).
+
+| Line | Sources | Destinations |
+|---|---|---|
+| 0 | inputs 1-8 (AD0_DATA0) | line outputs 1-8 (DA_DATA0) |
+| 1 | inputs 9-16 (AD0_DATA1) | DA_DATA1 |
+| 2 | | headphones L / R (channels 1 / 2) |
+| 3 - 6 | AES67 RX (AES67 image) | AES67 TX (AES67 image) |
+| 3 - 8 | AES50 A RX (AES50 image) | AES50 A TX (AES50 image) |
+| 9 - 14 | AES50 B RX (AES50 image) | AES50 B TX (AES50 image) |
+
+```
+./build.sh s16
+```
+
+### Spartan AES50 cascade target
+
+With ISE 14.7 and the `rtl/aes50` and `ext/AES67` submodules initialized:
+
+```sh
+litex_soc/.venv/bin/python litex_soc/generate.py --family xilinx
+cd platforms/s16_spartan
+xtclsh create_project.tcl aes50 build
+```
+
+The ISE project and output go in `build-aes50/`. Only the AES67 type packages
+are needed, not the PTP core or its LiteX bridge. Pair with the updated
+OpenStagebox S16 controller. It programs the matrix as in §4.2 of the
+[S16 manual](https://www.markertek.com/Attachments/Manuals/Behringer/S16-Manual.pdf):
+A TX 1–16 are local inputs, A TX 17–48 are B RX 1–32, and B TX repeats
+all 48 channels of A RX. Taking a bank for the local XLRs does not remove it
+from B TX. The cores cross-connect their auxiliary data lanes without local
+preamp-command handling or address translation. Stock auxiliary compatibility
+is unverified.
+
+`core_info` is `0x03020f0f`; `core_status` at `0x80c` reports A/B activity
+in bits 0/1 (AES50 sync health, RMII receive/TX activity and a running
+TDM frame clock). This is not a direct CS2000 lock readback. The sync pins
+match the P0AJA service schematic and stock I/O directions. Clock recovery,
+converter timing and stock-device interoperability still need a hardware
+bench test. No Lattice target is implied.

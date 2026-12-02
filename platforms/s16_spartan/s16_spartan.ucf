@@ -1,0 +1,146 @@
+# Behringer S16, P0AJA 01-Main, XC3S1400A-4FTG256C
+# Balls from the S16 Service Manual V2, p. 7 (MCU_FPGA) / p. 8 / p. 9, checked against the
+# decoded stock bitstream. RMII, converters and headphone DAC are on the X32 balls; PLL data,
+# the control bus and the card UART are not.
+
+# clocks and CS2000
+NET "FPGACLK" LOC = T8;
+NET "PLL_OUT" LOC = R9;
+NET "PLL_IN" LOC = P8;
+NET "PLL_nCS" LOC = P9;
+NET "PLL_CCLK" LOC = T10;
+NET "PLL_CDATA" LOC = T7;		# X32: P10
+
+# STM32 (SPI shared with the configuration flash AT45DB081D)
+NET "SPI_CLK" LOC = R14;		# PA5, CCLK
+NET "SPI_MOSI" LOC = P10;		# PA7, MOSI
+NET "SPI_MISO" LOC = T14;		# PA6, DIN/MISO
+NET "SPI_nCS" LOC = R5;			# PC0, SEL0_FPGA
+NET "MCU_UART_TX" LOC = P11;	# PA2, USART2 TX
+
+# input cards
+NET "AD_nRESET" LOC = C7;
+NET "AD0_TX" LOC = C6;
+NET "AD0_DATA0" LOC = A6;
+NET "AD0_DATA1" LOC = B6;
+NET "AD0_MCLK" LOC = C4;
+NET "AD0_BCLK" LOC = A5;
+NET "AD0_FSYNC" LOC = C5;
+
+# output card
+NET "DA_nRESET" LOC = N3;
+NET "DA_DATA0" LOC = M3;
+NET "DA_DATA1" LOC = M1;
+NET "DA_MCLK" LOC = K3;
+NET "DA_BCLK" LOC = K1;
+NET "DA_FSYNC" LOC = L3;
+
+# headphone DAC IC17 (CS4345)
+NET "HP_MCLK" LOC = B10;
+NET "HP_SCLK" LOC = A10;
+NET "HP_LRCK" LOC = C9;
+NET "HP_DATA" LOC = A11;
+
+# LAN8720A: A = IC10 / X10, B = IC9 / X9
+NET "PHY_nRST" LOC = C11;
+NET "a_rmii_crs_dv" LOC = D14;
+NET "a_rmii_rxd_0" LOC = D16;
+NET "a_rmii_rxd_1" LOC = C15;
+NET "a_rmii_clk" LOC = C16;
+NET "a_rmii_tx_en" LOC = F16;
+NET "a_rmii_txd_0" LOC = F15;
+NET "a_rmii_txd_1" LOC = F14;
+NET "b_rmii_crs_dv" LOC = M15;
+NET "b_rmii_rxd_0" LOC = L14;
+NET "b_rmii_rxd_1" LOC = L16;
+NET "b_rmii_clk" LOC = K14;
+NET "b_rmii_tx_en" LOC = N16;
+NET "b_rmii_txd_0" LOC = N14;
+NET "b_rmii_txd_1" LOC = P16;
+
+# S16 Service Manual V2, pp. 7–8: AES0/AES1 CA/CB to the four SN65MLVD204A.
+NET "sync_a_rx<0>" LOC = A12;
+NET "sync_a_rx_nen<0>" LOC = B12;
+NET "sync_a_tx_en<0>" LOC = C12;
+NET "sync_a_tx<0>" LOC = A13;
+NET "sync_b_rx<0>" LOC = C13;
+NET "sync_b_rx_nen<0>" LOC = A14;
+NET "sync_b_tx_en<0>" LOC = B14;
+NET "sync_b_tx<0>" LOC = B15;
+NET "sync_a_rx<1>" LOC = G16;
+NET "sync_a_rx_nen<1>" LOC = G14;
+NET "sync_a_tx_en<1>" LOC = H16;
+NET "sync_a_tx<1>" LOC = H15;
+NET "sync_b_rx<1>" LOC = J16;
+NET "sync_b_rx_nen<1>" LOC = J13;
+NET "sync_b_tx_en<1>" LOC = K16;
+NET "sync_b_tx<1>" LOC = K15;
+
+NET "*" IOSTANDARD = LVCMOS33;
+
+NET "AD0_MCLK" SLEW = FAST;
+NET "AD0_BCLK" SLEW = FAST;
+NET "DA_MCLK" SLEW = FAST;
+NET "DA_BCLK" SLEW = FAST;
+NET "DA_DATA0" SLEW = FAST;
+NET "DA_DATA1" SLEW = FAST;
+NET "HP_MCLK" SLEW = FAST;
+NET "HP_SCLK" SLEW = FAST;
+NET "HP_DATA" SLEW = FAST;
+NET "PLL_IN" SLEW = FAST;
+NET "SPI_MISO" SLEW = FAST;
+NET "AD0_TX" SLEW = SLOW;
+NET "PHY_nRST" SLEW = SLOW;
+NET "a_rmii_*" SLEW = FAST;
+NET "b_rmii_*" SLEW = FAST;
+
+# timing (as x32_spartan.ucf / x32_spartan_aes67.ucf, hierarchy u_s16)
+NET "FPGACLK" CLOCK_DEDICATED_ROUTE = FALSE;
+NET "FPGACLK" TNM_NET = "FPGACLK";
+NET "PLL_OUT" CLOCK_DEDICATED_ROUTE = FALSE;
+NET "PLL_OUT" TNM_NET = "PLL_OUT";
+NET "u_s16/u_core/u_audioclk/clk_a1" TNM_NET = "clk_fs512";
+NET "u_s16/u_core/u_audioclk/clk_b1" TNM_NET = "clk_fs256";
+TIMESPEC TS_FPGACLK = PERIOD "FPGACLK" 16 MHz HIGH 50 %;
+TIMESPEC TS_PLL_OUT = PERIOD "PLL_OUT" 49.152 MHz HIGH 50 %;
+TIMESPEC TS_clk_fs512 = PERIOD "clk_fs512" 24.576 MHz HIGH 50 %;
+TIMESPEC TS_clk_fs256 = PERIOD "clk_fs256" 12.288 MHz HIGH 50 %;
+NET "clk_50MHz" TNM_NET = "clk_50MHz";
+NET "clk_50MHz_inv" TNM_NET = "clk_50MHz_inv";
+TIMESPEC TS_clk_50MHz = PERIOD "clk_50MHz" TS_FPGACLK * 3.125 HIGH 50 %;
+TIMESPEC TS_clk_50MHz_inv = PERIOD "clk_50MHz_inv" TS_FPGACLK * 3.125 PHASE 10 ns HIGH 50 %;
+TIMESPEC TS_TIG_16_TO_50 = FROM "FPGACLK" TO "clk_50MHz" TIG;
+TIMESPEC TS_TIG_50_TO_16 = FROM "clk_50MHz" TO "FPGACLK" TIG;
+NET "u_s16/u_reset/global_rst" TIG;
+
+# AES67-only timing (excluded by create_project.tcl for the AES50 target).
+NET "clk_100MHz" TNM_NET = "clk_100MHz";
+TIMESPEC TS_clk_100MHz = PERIOD "clk_100MHz" TS_FPGACLK * 6.25 HIGH 50 %;
+TIMESPEC TS_TIG_16_TO_100 = FROM "FPGACLK" TO "clk_100MHz" TIG;
+TIMESPEC TS_TIG_100_TO_16 = FROM "clk_100MHz" TO "FPGACLK" TIG;
+TIMESPEC TS_TIG_50_TO_100 = FROM "clk_50MHz" TO "clk_100MHz" TIG;
+TIMESPEC TS_TIG_100_TO_50 = FROM "clk_100MHz" TO "clk_50MHz" TIG;
+TIMESPEC TS_TIG_100_TO_FS512 = FROM "clk_100MHz" TO "clk_fs512" TIG;
+TIMESPEC TS_TIG_FS512_TO_100 = FROM "clk_fs512" TO "clk_100MHz" TIG;
+NET "u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/mii_converters_inst/rmiigen.rmii_phy_if_inst/mac_mii_rxc" TNM_NET = "aes67_mii_clk";
+NET "u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/mii_converters_inst/rmiigen.rmii_phy_if_inst/mac_mii_txc" TNM_NET = "aes67_mii_clk";
+TIMESPEC TS_aes67_mii_clk = PERIOD "aes67_mii_clk" 25 MHz HIGH 50 %;
+TIMESPEC TS_TIG_100_TO_MII = FROM "clk_100MHz" TO "aes67_mii_clk" TIG;
+TIMESPEC TS_TIG_MII_TO_100 = FROM "aes67_mii_clk" TO "clk_100MHz" TIG;
+
+TIMEGRP "aes67_media_mult_src" = MULTS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/*") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/media_clock_nsec_latch*");
+TIMEGRP "aes67_media_mult_dst" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/media_mult_reg*");
+TIMESPEC TS_aes67_media_mult = FROM "aes67_media_mult_src" TO "aes67_media_mult_dst" 20 ns;
+
+# Multicycle paths of the hardware PTP servo on the 100 MHz clock; the AES67 RTL
+# stays unchanged.
+# PI loop: the state machine advances every fourth clock (pi_wait_state = 3), so
+# pi_input is stable for four clocks before PI_MULT captures the products.
+TIMEGRP "aes67_servo_pi_in" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_input*");
+TIMEGRP "aes67_servo_pi_mult" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_mult_*");
+TIMESPEC TS_aes67_servo_pi_mult = FROM "aes67_servo_pi_in" TO "aes67_servo_pi_mult" 40 ns;
+# NCO moving average: the accumulator loads on a rising edge of data_valid,
+# which comes at most every second clock. data_i -> accumulator stays single cycle.
+TIMEGRP "aes67_nco_avg_state" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/accumulator<*>") FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/delay_line*");
+TIMEGRP "aes67_nco_avg_acc" = FFS("u_s16/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/gen_nco_avg.average_inst/accumulator<*>");
+TIMESPEC TS_aes67_nco_avg = FROM "aes67_nco_avg_state" TO "aes67_nco_avg_acc" 20 ns;
