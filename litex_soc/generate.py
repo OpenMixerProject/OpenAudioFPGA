@@ -7,6 +7,7 @@ Generates the CPU-less control SoC of OpenAudioFPGA as Verilog (HDL only, no syn
     i.MX25 SPI (CS0) -> SPIBone -> Wishbone ---------+-> CSRs    0x00000000  ctrl, core
                                                       +-> routing 0x80000000  routing matrix
                                                       +-> aes67   0x90000000  AES67 core
+                                                      +-> clkctl  0xA0000000  clock select, AES50 cores
 
 An access without answer (no slave at the address) ends after 1e6 clocks with a bus error,
 counted in ctrl_bus_errors. SPIBone answers a bus error like a normal access (a read returns
@@ -56,6 +57,7 @@ SYS_CLK_FREQ = 50e6     # the RMII clock of the X32 (clk_50m_i of x32_common)
 WB_SLAVES = [
     ("routing", 0x80000000, 0x10000),   # routing matrix, one word per destination
     ("aes67",   0x90000000, 0x20000),   # AES67 core (aes67_bridge window)
+    ("clkctl",  0xA0000000, 0x10000),   # clock select and AES50 cores (registers: openaudio_core.vhd)
 ]
 
 

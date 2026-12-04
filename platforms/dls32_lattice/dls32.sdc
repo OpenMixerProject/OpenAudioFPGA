@@ -14,8 +14,8 @@ set_max_delay -from [get_clocks clk_50MHz] -to [get_clocks clk_100MHz] 10.0
 set_max_delay -from [get_clocks clk_100MHz] -to [get_clocks clk_50MHz] 10.0
 
 # define setup-and-hold-time for the 50MHz clock
-set_output_delay -clock [get_clocks clk_50MHz] -max 12.0 [get_ports {aes50a_rmii_clk_out aes50a_rmii_tx_en_out aes50a_rmii_txd_0_out aes50a_rmii_txd_1_out}]
-set_output_delay -clock [get_clocks clk_50MHz] -min 8.0 [get_ports {aes50a_rmii_clk_out aes50a_rmii_tx_en_out aes50a_rmii_txd_0_out aes50a_rmii_txd_1_out}]
+set_output_delay -clock [get_clocks clk_50MHz] -max 12.0 [get_ports {aes50a_rmii_clk_out aes50a_rmii_tx_en_out aes50a_rmii_txd_0_out aes50a_rmii_txd_1_out aes50b_rmii_clk_out aes50b_rmii_tx_en_out aes50b_rmii_txd_0_out aes50b_rmii_txd_1_out}]
+set_output_delay -clock [get_clocks clk_50MHz] -min 8.0 [get_ports {aes50a_rmii_clk_out aes50a_rmii_tx_en_out aes50a_rmii_txd_0_out aes50a_rmii_txd_1_out aes50b_rmii_clk_out aes50b_rmii_tx_en_out aes50b_rmii_txd_0_out aes50b_rmii_txd_1_out}]
 
 # define groups
 set_clock_groups -asynchronous \

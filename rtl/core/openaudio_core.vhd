@@ -77,6 +77,8 @@ entity openaudio_core is
 		G_AES50_PORTS			: natural := 1;			-- number of AES50 cores (0 = none)
 		G_AES50_FIRST_LINE		: natural := 14;		-- first TDM line of AES50 core 0
 		G_AES50_SUPPORT_44K1	: boolean := false;		-- false: half-size sample RAMs, 48k only
+		G_AES50_AUTO_MODE		: boolean := false;		-- true: the clock select decides which AES50 port is slave,
+												-- false: aes50_sys_mode_i (the host can change both)
 		G_AES50_UART_AUX		: boolean := true;		-- aux channel over UART
 		G_AES50_TDM_AUX			: boolean := true;		-- aux channel over the 7th TDM line
 		G_AES50_UART_FIFO_AW	: natural := 11;		-- UART FIFOs: 2**n - 1 bytes
@@ -103,6 +105,7 @@ entity openaudio_core is
 														-- (not used with G_AES67)
 		clk_fs512_o			: out std_logic;			-- 512 fs
 		clk_fs256_o			: out std_logic;			-- 256 fs = TDM8 bit clock
+		clk_fs64_o			: out std_logic;			-- 64 fs
 		fsync_o				: out std_logic;			-- fs = TDM8 frame sync
 
 		-- control bus (SPIBone, see above; clocked with clk50_i)
@@ -156,7 +159,8 @@ entity openaudio_core is
 		aes67_rmii_txd_o	: out std_logic_vector(1 downto 0);
 		aes67_irq_o			: out std_logic;
 		-- PTP disciplined 512 fs clock: reference for the audio PLL that generates clk_fs1024_i
-		aes67_pll_ref_o		: out std_logic
+
+		pll_ref_o			: out std_logic
 	);
 end entity openaudio_core;
 
@@ -165,7 +169,7 @@ architecture rtl of openaudio_core is
 	-- channel numbers of the matrix (destinations and sources + 1)
 	constant C_ADDR_WIDTH	: integer := 8;
 	-- CSR core_version: bump when the register map of the control bus changes
-	constant C_VERSION		: std_logic_vector(31 downto 0) := x"00030000";
+	constant C_VERSION		: std_logic_vector(31 downto 0) := x"00040000";
 	constant C_AES50_LINES	: natural := 6;		-- TDM lines per AES50 core (48 channels)
 	constant C_AES67_LINES	: natural := 4;		-- TDM lines of the AES67 core (32 channels)
 
@@ -202,6 +206,23 @@ architecture rtl of openaudio_core is
 	signal routing_s2m		: t_wb_s2m;
 	signal aes67_m2s		: t_wb_m2s;
 	signal aes67_s2m		: t_wb_s2m;
+	signal clkctl_m2s		: t_wb_m2s;
+	signal clkctl_s2m		: t_wb_s2m;
+	-- slots of the clkctl window: 0 = clock select, 1 + k = AES50 core k
+	type t_wb_s2m_array is array (natural range <>) of t_wb_s2m;
+	signal slot_s2m			: t_wb_s2m_array(0 to G_AES50_PORTS);
+	signal slot_stb			: std_logic_vector(0 to G_AES50_PORTS);
+	signal clkctl_slot		: natural range 0 to 255;
+
+	signal aes50_sys_mode	: std_logic_vector(2 * G_AES50_PORTS - 1 downto 0);
+	signal aes50_rst		: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal aes50_ok			: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal aes50_slave		: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal aes50_avail		: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal aes50_restart	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal aes50_pll_ref	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal aes67_pll_ref	: std_logic;
+	signal fs_follow_aes67	: std_logic;
 	signal core_info		: std_logic_vector(31 downto 0);
 	signal soc_miso			: std_logic;
 
@@ -249,7 +270,18 @@ architecture rtl of openaudio_core is
 			aes67_wb_cti		: out std_logic_vector(2 downto 0);
 			aes67_wb_bte		: out std_logic_vector(1 downto 0);
 			aes67_wb_ack		: in  std_logic;
-			aes67_wb_err		: in  std_logic);
+			aes67_wb_err		: in  std_logic;
+			clkctl_wb_adr		: out std_logic_vector(29 downto 0);
+			clkctl_wb_dat_w		: out std_logic_vector(31 downto 0);
+			clkctl_wb_dat_r		: in  std_logic_vector(31 downto 0);
+			clkctl_wb_sel		: out std_logic_vector(3 downto 0);
+			clkctl_wb_cyc		: out std_logic;
+			clkctl_wb_stb		: out std_logic;
+			clkctl_wb_we		: out std_logic;
+			clkctl_wb_cti		: out std_logic_vector(2 downto 0);
+			clkctl_wb_bte		: out std_logic_vector(1 downto 0);
+			clkctl_wb_ack		: in  std_logic;
+			clkctl_wb_err		: in  std_logic);
 	end component;
 
 	-- AES67 core (AES67 repository, FPGA/boards/integration/aes67_openaudiofpga.vhd).
@@ -333,7 +365,7 @@ begin
 	-- audio clock tree
 	------------------------------------------------------------------------
 	gen_fs_sync_aes67 : if G_AES67 generate
-		fs_sync <= aes67_fsync;
+		fs_sync <= aes67_fsync and fs_follow_aes67;
 	end generate;
 
 	gen_fs_sync_ext : if not G_AES67 generate
@@ -352,7 +384,7 @@ begin
 			fs_x_512_o => clk_fs512,
 			fs_x_256_o => clk_fs256,
 			fs_x_128_o => open,
-			fs_x_64_o => open,
+			fs_x_64_o => clk_fs64_o,
 			fs_o => fsync);
 
 	clk_fs512_o <= clk_fs512;
@@ -399,7 +431,65 @@ begin
 			aes67_wb_cti => aes67_m2s.cti,
 			aes67_wb_bte => aes67_m2s.bte,
 			aes67_wb_ack => aes67_s2m.ack,
-			aes67_wb_err => aes67_s2m.err);
+			aes67_wb_err => aes67_s2m.err,
+			clkctl_wb_adr => clkctl_m2s.adr,
+			clkctl_wb_dat_w => clkctl_m2s.dat,
+			clkctl_wb_dat_r => clkctl_s2m.dat,
+			clkctl_wb_sel => clkctl_m2s.sel,
+			clkctl_wb_cyc => clkctl_m2s.cyc,
+			clkctl_wb_stb => clkctl_m2s.stb,
+			clkctl_wb_we => clkctl_m2s.we,
+			clkctl_wb_cti => clkctl_m2s.cti,
+			clkctl_wb_bte => clkctl_m2s.bte,
+			clkctl_wb_ack => clkctl_s2m.ack,
+			clkctl_wb_err => clkctl_s2m.err);
+
+	------------------------------------------------------------------------
+	-- clkctl window: 64 words per slot
+	------------------------------------------------------------------------
+	clkctl_slot <= to_integer(unsigned(clkctl_m2s.adr(13 downto 6)));
+
+	process (clkctl_slot, clkctl_m2s, slot_s2m)
+	begin
+		slot_stb <= (others => '0');
+		clkctl_s2m.dat <= (others => '0');
+		clkctl_s2m.ack <= '0';
+		clkctl_s2m.err <= clkctl_m2s.cyc and clkctl_m2s.stb;
+		for n in 0 to G_AES50_PORTS loop
+			if clkctl_slot = n then
+				slot_stb(n) <= clkctl_m2s.stb;
+				clkctl_s2m <= slot_s2m(n);
+			end if;
+		end loop;
+	end process;
+
+	u_clock_select : entity work.clock_select
+		generic map (
+			G_AES50_PORTS => G_AES50_PORTS,
+			G_AES67 => G_AES67)
+		port map (
+			wb_clk_i => clk50_i,
+			wb_adr_i => clkctl_m2s.adr,
+			wb_dat_i => clkctl_m2s.dat,
+			wb_dat_o => slot_s2m(0).dat,
+			wb_sel_i => clkctl_m2s.sel,
+			wb_cyc_i => clkctl_m2s.cyc,
+			wb_stb_i => slot_stb(0),
+			wb_we_i => clkctl_m2s.we,
+			wb_ack_o => slot_s2m(0).ack,
+			wb_err_o => slot_s2m(0).err,
+			aes50_ref_i => aes50_pll_ref,
+			aes50_ok_i => aes50_ok,
+			aes50_avail_i => aes50_avail,
+			aes50_slave_o => aes50_slave,
+			aes50_restart_o => aes50_restart,
+			aes67_clk_i => clk100_i,
+			aes67_ref_i => aes67_pll_ref,
+			aes67_rx_dv_i => aes67_rmii_crs_dv_i,
+			pll_ref_o => pll_ref_o,
+			fs_follow_aes67_o => fs_follow_aes67);
+
+	aes50_ok_o <= aes50_ok;
 
 	-- MISO is shared with nothing else: drive it only while selected
 	spi_miso_o <= soc_miso when spi_ncs_i = '0' else '0';
@@ -511,6 +601,29 @@ begin
 		tdm_rx(C_LINE + C_AES50_LINES - 1 downto C_LINE) <= aes50_tdm_out(C_AES50_LINES - 1 downto 0);
 		aes50_tdm_aux_o(k) <= aes50_tdm_out(6);
 
+		u_aes50_ctrl : entity work.aes50_ctrl_wb
+			generic map (
+				G_AUTO => G_AES50_AUTO_MODE)
+			port map (
+				wb_clk_i => clk50_i,
+				wb_adr_i => clkctl_m2s.adr,
+				wb_dat_i => clkctl_m2s.dat,
+				wb_dat_o => slot_s2m(1 + k).dat,
+				wb_sel_i => clkctl_m2s.sel,
+				wb_cyc_i => clkctl_m2s.cyc,
+				wb_stb_i => slot_stb(1 + k),
+				wb_we_i => clkctl_m2s.we,
+				wb_ack_o => slot_s2m(1 + k).ack,
+				wb_err_o => slot_s2m(1 + k).err,
+				sys_mode_default_i => aes50_sys_mode_i(2 * k + 1 downto 2 * k),
+				rst_i => aes50_rst_i,
+				restart_i => aes50_restart(k),
+				slave_i => aes50_slave(k),
+				avail_o => aes50_avail(k),
+				aes_ok_i => aes50_ok(k),
+				sys_mode_o => aes50_sys_mode(2 * k + 1 downto 2 * k),
+				rst_o => aes50_rst(k));
+
 		u_aes50 : entity work.aes50_core
 			generic map (
 				G_SUPPORT_44K1 => G_AES50_SUPPORT_44K1,
@@ -523,9 +636,9 @@ begin
 				G_SIM_ASSM_SAMPLES => G_AES50_SIM_ASSM_SAMPLES)
 			port map (
 				clk50_i => clk50_i,
-				rst_i => aes50_rst_i,
+				rst_i => aes50_rst(k),
 				fs_mode_i => aes50_fs_mode_i,
-				sys_mode_i => aes50_sys_mode_i(2 * k + 1 downto 2 * k),
+				sys_mode_i => aes50_sys_mode(2 * k + 1 downto 2 * k),
 				tdm8_i2s_mode_i => '0',
 				aux_tx_tdm_uart_select_i => aes50_aux_uart_sel_i(k),
 				rmii_crs_dv_i => aes50_rmii_crs_dv_i(k),
@@ -542,7 +655,7 @@ begin
 				-- the audio PLL is controlled by the layer above, the core only follows it
 				clk_1024xfs_from_pll_i => clk_fs1024_i,
 				pll_lock_n_i => '0',
-				clk_to_pll_o => open,
+				clk_to_pll_o => aes50_pll_ref(k),
 				pll_mult_value_o => open,
 				pll_init_busy_i => '0',
 				mclk_o => open,
@@ -556,7 +669,7 @@ begin
 				tdm_o => aes50_tdm_out,
 				i2s_i => '0',
 				i2s_o => open,
-				aes_ok_o => aes50_ok_o(k),
+				aes_ok_o => aes50_ok(k),
 				rx_blk_drop_o => open,
 				dbg_o => open,
 				uart_o => aes50_uart_o(k),
@@ -600,7 +713,7 @@ begin
 				fsync_dac_o => open,
 				tdm_in_i => tdm_tx(C_LINE + C_AES67_LINES - 1 downto C_LINE),
 				tdm_out_o => tdm_rx(C_LINE + C_AES67_LINES - 1 downto C_LINE),
-				pll_ref_o => aes67_pll_ref_o,
+				pll_ref_o => aes67_pll_ref,
 				ext_mclk_i => clk_fs512,
 				wb_adr_i => aes67_m2s.adr,
 				wb_dat_i => aes67_m2s.dat,
@@ -626,6 +739,6 @@ begin
 		aes67_rmii_tx_en_o <= '0';
 		aes67_rmii_txd_o <= "00";
 		aes67_irq_o <= '0';
-		aes67_pll_ref_o <= '0';
+		aes67_pll_ref <= '0';
 	end generate;
 end architecture rtl;

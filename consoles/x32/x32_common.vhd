@@ -24,7 +24,7 @@ entity x32_common is
 		online_o			: out std_logic;	-- '1' after the startup sequence
 
 		-- CS2000 PLL
-		pll_in_o			: out std_logic;	-- 24.576 MHz from aes67
+		pll_in_o			: out std_logic;
 		pll_out_i			: in  std_logic;	-- 1024fs
 		pll_ncs_o			: out std_logic;
 		pll_cclk_o			: out std_logic;
@@ -33,6 +33,7 @@ entity x32_common is
 		-- audio clocks
 		clk_fs512_o			: out std_logic;	-- 24.576 MHz
 		clk_fs256_o			: out std_logic;	-- 12.288 MHz
+		clk_fs64_o			: out std_logic;	-- 3.072 MHz
 		fsync_o				: out std_logic;	-- 48 kHz
 
 		-- control bus of the i.MX25 (SPI3 CS0, after the FPGA configuration): SPIBone ->
@@ -132,7 +133,10 @@ architecture rtl of x32_common is
 	constant C_EXT_LINE		: natural := C_AES67_LINE + f_aes67_lines;
 	constant C_LINES		: natural := C_EXT_LINE + G_EXT_TDM_LINES;
 
-	-- AES50 system mode of every core: "10"
+	-- AES50 system mode of every core: "10", AES50 master. The console is the clock master
+	-- of its AES50 ports and keeps that mode (no G_AES50_AUTO_MODE: with a stage box that
+	-- selects automatically on the other end, both would become slaves without AES67 link).
+	-- The host can change the mode of a core (aes50_ctrl_wb of the core).
 	function f_aes50_sys_mode return std_logic_vector is
 		variable v : std_logic_vector(2 * G_AES50_PORTS - 1 downto 0);
 	begin
@@ -143,11 +147,11 @@ architecture rtl of x32_common is
 	end function;
 
 	-- CS2000 ratio PLL_OUT / PLL_IN (12.20 fixed point): x3.072 from the 16 MHz oscillator,
-	-- x2 from the 24.576 MHz of the AES67 core
+	-- x16 from the 64 fs reference of the clock select (with AES67)
 	function f_pll_ratio return std_logic_vector is
 	begin
 		if G_AES67 then
-			return x"00200000";
+			return x"01000000";
 		else
 			return x"003126E9";
 		end if;
@@ -438,6 +442,7 @@ begin
 			fs_sync_i => '0',
 			clk_fs512_o => clk_fs512,
 			clk_fs256_o => clk_fs256,
+			clk_fs64_o => clk_fs64_o,
 			fsync_o => fsync,
 			spi_ncs_i => spi_ncs_i,
 			spi_clk_i => spi_clk_i,
@@ -475,7 +480,7 @@ begin
 			aes67_rmii_tx_en_o => c67_rmii_tx_en,
 			aes67_rmii_txd_o => c67_rmii_txd,
 			aes67_irq_o => c67_irq,
-			aes67_pll_ref_o => c67_pll_ref);
+			pll_ref_o => c67_pll_ref);
 
 	------------------------------------------------------------------------
 	-- network
@@ -539,7 +544,10 @@ begin
 		uart4_rxd_o <= '1';
 	end generate;
 
-	-- AES67: the core is the clock master (its NCO is the reference of the audio PLL)
+	-- With AES67: the reference of the audio PLL is what the clock select of the core
+	-- chooses (64 fs). With the fixed AES50 master mode that is the AES67 core; the host
+	-- can select an AES50 port instead, after it made that core an AES50 slave.
+	-- Without AES67 there is no clock select: the PLL runs on the 16 MHz oscillator.
 	gen_aes67_clk : if G_AES67 generate
 		pll_in_o <= c67_pll_ref;
 	end generate;

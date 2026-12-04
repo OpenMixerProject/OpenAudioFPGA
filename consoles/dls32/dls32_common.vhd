@@ -4,6 +4,7 @@ use ieee.numeric_std.all;
 
 entity dls32_common is
 	generic (
+		G_AES50_PORTS		: natural range 0 to 1 := 1;	-- AES50 core on network port A
 		G_AES67_HW_PTP		: boolean := true;				-- PTP stack in the FPGA
 		G_PLATFORM_ID		: natural range 0 to 255 := 0	-- CSR core_info: 4 = DLS32 Lattice (S32 / DL32)
 	);
@@ -17,7 +18,7 @@ entity dls32_common is
 		online_o			: out std_logic;	-- '1' after the startup sequence
 
 		-- CS2000 PLL
-		pll_in_o			: out std_logic;	-- CLK_IN: 24.576 MHz from the AES67 core
+		pll_in_o			: out std_logic;	-- CLK_IN: 64 fs, selected by the core (AES50 sync or AES67)
 		pll_out_i			: in  std_logic;	-- CLK_OUT: 1024 fs
 		pll_ncs_o			: out std_logic;
 		pll_cclk_o			: out std_logic;
@@ -48,18 +49,54 @@ entity dls32_common is
 		p16_b_txp_o			: out std_logic;
 		p16_b_txm_o			: out std_logic;
 
-		-- network port of the AES67 core, RMII behind the IO registers
-		rmii_crs_dv_i		: in  std_logic;
-		rmii_rxd_i			: in  std_logic_vector(1 downto 0);
-		rmii_tx_en_o		: out std_logic;
-		rmii_txd_o			: out std_logic_vector(1 downto 0);
-		phy_rst_n_o			: out std_logic
+		-- network ports (0 = A, 1 = B), RMII behind the IO registers:
+		-- A = AES50 core (idle without it), B = AES67 core
+		rmii_crs_dv_i		: in  std_logic_vector(1 downto 0);
+		rmii_rxd_i			: in  std_logic_vector(3 downto 0);
+		rmii_tx_en_o		: out std_logic_vector(1 downto 0);
+		rmii_txd_o			: out std_logic_vector(3 downto 0);
+		phy_rst_n_o			: out std_logic;	-- one reset line for both PHYs
+
+		-- AES50 clock transceivers of port A (those of port B are held off by the top level)
+		aes50_clk_a_rx_i	: in  std_logic;
+		aes50_clk_a_tx_o	: out std_logic;
+		aes50_clk_a_tx_en_o	: out std_logic;
+		aes50_clk_a_rx_nen_o	: out std_logic;
+		aes50_clk_b_rx_i	: in  std_logic;
+		aes50_clk_b_tx_o	: out std_logic;
+		aes50_clk_b_tx_en_o	: out std_logic;
+		aes50_clk_b_rx_nen_o	: out std_logic
 	);
 end entity dls32_common;
 
 architecture rtl of dls32_common is
+	-- TDM lines of the matrix (8 channels each):
+	--   0 .. 3    in: A/D 1 .. 32          out: D/A 1 .. 16 (0, 1), UltraNet A / B (2, 3)
+	--   4 .. 7    AES67 core
+	--   8 .. 13   AES50 core
+	-- The AES67 lines stay where they were without AES50 (firmware routing numbers).
 	constant C_AES67_LINE	: natural := 4;
-	constant C_LINES		: natural := C_AES67_LINE + 4;
+	constant C_AES50_LINE	: natural := C_AES67_LINE + 4;
+	constant C_LINES		: natural := C_AES50_LINE + 6 * G_AES50_PORTS;
+
+	signal aes50_rst		: std_logic;
+	signal c50_rmii_crs_dv	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal c50_rmii_rxd		: std_logic_vector(2 * G_AES50_PORTS - 1 downto 0);
+	signal c50_rmii_tx_en	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal c50_rmii_txd		: std_logic_vector(2 * G_AES50_PORTS - 1 downto 0);
+	signal c50_phy_rst_n	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal c50_clk_a_rx		: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal c50_clk_a_tx		: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal c50_clk_a_tx_en	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal c50_clk_b_rx		: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal c50_clk_b_tx		: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal c50_clk_b_tx_en	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	-- Audio clock and AES50 mode are chosen by clock_select of the core (automatic mode):
+	-- AES67 while its port receives, with the AES50 port as master; else the AES50 port is
+	-- the slave and the console the clock. The fixed mode below is only used if the host
+	-- switches the core to it.
+	signal aes50_sys_mode	: std_logic_vector(2 * G_AES50_PORTS - 1 downto 0);
+	signal phy_released		: std_logic := '0';
 
 	signal pll_rst			: std_logic;
 	signal rst				: std_logic;
@@ -99,7 +136,14 @@ begin
 	pll_rst_o <= pll_rst;
 	io_rst_o <= rst;
 	online_o <= online;
-	phy_rst_n_o <= online;
+
+	aes50_sys_mode <= (others => '0');
+
+	u_aes50_rst : entity work.aes50_rst
+		port map (
+			clk_i => clk_50m_i,
+			start_i => online,
+			rst_o => aes50_rst);
 
 	process (clk_50m_i)
 	begin
@@ -111,11 +155,11 @@ begin
 	end process;
 
 	------------------------------------------------------------------------
-	-- CS2000 audio PLL: 49.152 MHz = 2 x CLK_IN
+	-- CS2000 audio PLL: 49.152 MHz = 16 x CLK_IN (64 fs from the clock select of the core)
 	------------------------------------------------------------------------
 	u_pll_config : entity work.cs2000cp_config
 		generic map (
-			G_RATIO => x"00200000")
+			G_RATIO => x"01000000")
 		port map (
 			clk => clk_16m_i,
 			i_start => pll_rst,
@@ -148,7 +192,11 @@ begin
 		generic map (
 			G_TDM_LINES_IN => C_LINES,
 			G_TDM_LINES_OUT => C_LINES,
-			G_AES50_PORTS => 0,
+			G_AES50_PORTS => G_AES50_PORTS,
+			G_AES50_FIRST_LINE => C_AES50_LINE,
+			G_AES50_AUTO_MODE => true,		-- the clock select decides who is the AES50 slave
+			G_AES50_UART_AUX => false,		-- no UART between the core and the MCU
+			G_AES50_TDM_AUX => true,
 			G_AES67 => true,
 			G_AES67_FIRST_LINE => C_AES67_LINE,
 			G_AES67_HW_PTP => G_AES67_HW_PTP,
@@ -168,21 +216,21 @@ begin
 			tdm_o => tdm_out,
 			tdm_par_o => tdm_par,
 			clk50_i => clk_50m_i,
-			aes50_rst_i => '1',
+			aes50_rst_i => aes50_rst,
 			aes50_fs_mode_i => "01",
-			aes50_sys_mode_i => open,
+			aes50_sys_mode_i => aes50_sys_mode,
 			aes50_aux_uart_sel_i => open,
-			aes50_rmii_crs_dv_i => open,
-			aes50_rmii_rxd_i => open,
-			aes50_rmii_tx_en_o => open,
-			aes50_rmii_txd_o => open,
-			aes50_phy_rst_n_o => open,
-			aes50_clk_a_rx_i => open,
-			aes50_clk_a_tx_o => open,
-			aes50_clk_a_tx_en_o => open,
-			aes50_clk_b_rx_i => open,
-			aes50_clk_b_tx_o => open,
-			aes50_clk_b_tx_en_o => open,
+			aes50_rmii_crs_dv_i => c50_rmii_crs_dv,
+			aes50_rmii_rxd_i => c50_rmii_rxd,
+			aes50_rmii_tx_en_o => c50_rmii_tx_en,
+			aes50_rmii_txd_o => c50_rmii_txd,
+			aes50_phy_rst_n_o => c50_phy_rst_n,
+			aes50_clk_a_rx_i => c50_clk_a_rx,
+			aes50_clk_a_tx_o => c50_clk_a_tx,
+			aes50_clk_a_tx_en_o => c50_clk_a_tx_en,
+			aes50_clk_b_rx_i => c50_clk_b_rx,
+			aes50_clk_b_tx_o => c50_clk_b_tx,
+			aes50_clk_b_tx_en_o => c50_clk_b_tx_en,
 			aes50_tdm_aux_i => open,
 			aes50_tdm_aux_o => open,
 			aes50_uart_i => open,
@@ -190,12 +238,56 @@ begin
 			aes50_ok_o => open,
 			clk100_i => clk_100m_i,
 			aes67_rst_n_i => online,
-			aes67_rmii_crs_dv_i => rmii_crs_dv_i,
-			aes67_rmii_rxd_i => rmii_rxd_i,
-			aes67_rmii_tx_en_o => rmii_tx_en_o,
-			aes67_rmii_txd_o => rmii_txd_o,
+			aes67_rmii_crs_dv_i => rmii_crs_dv_i(1),
+			aes67_rmii_rxd_i => rmii_rxd_i(3 downto 2),
+			aes67_rmii_tx_en_o => rmii_tx_en_o(1),
+			aes67_rmii_txd_o => rmii_txd_o(3 downto 2),
 			aes67_irq_o => aes67_irq,
-			aes67_pll_ref_o => pll_in_o);
+			pll_ref_o => pll_in_o);
+
+	------------------------------------------------------------------------
+	-- network port A: AES50 core
+	------------------------------------------------------------------------
+	gen_aes50 : if G_AES50_PORTS > 0 generate
+		c50_rmii_crs_dv(0) <= rmii_crs_dv_i(0);
+		c50_rmii_rxd <= rmii_rxd_i(1 downto 0);
+		rmii_tx_en_o(0) <= c50_rmii_tx_en(0);
+		rmii_txd_o(1 downto 0) <= c50_rmii_txd;
+		c50_clk_a_rx(0) <= aes50_clk_a_rx_i;
+		c50_clk_b_rx(0) <= aes50_clk_b_rx_i;
+		aes50_clk_a_tx_o <= c50_clk_a_tx(0);
+		aes50_clk_b_tx_o <= c50_clk_b_tx(0);
+		aes50_clk_a_tx_en_o <= c50_clk_a_tx_en(0);
+		aes50_clk_b_tx_en_o <= c50_clk_b_tx_en(0);
+		aes50_clk_a_rx_nen_o <= '0';
+		aes50_clk_b_rx_nen_o <= '0';
+		
+
+		-- prevent aes50 cores from resetting the phys at reset when switching mode
+		process (clk_50m_i)
+		begin
+			if rising_edge(clk_50m_i) then
+				if online = '0' then
+					phy_released <= '0';
+				elsif c50_phy_rst_n(0) = '1' then
+					phy_released <= '1';
+				end if;
+			end if;
+		end process;
+		phy_rst_n_o <= phy_released;
+	end generate;
+
+	gen_no_aes50 : if G_AES50_PORTS = 0 generate
+		rmii_tx_en_o(0) <= '0';
+		rmii_txd_o(1 downto 0) <= "00";
+		aes50_clk_a_tx_o <= '0';
+		aes50_clk_b_tx_o <= '0';
+		aes50_clk_a_tx_en_o <= '0';
+		aes50_clk_b_tx_en_o <= '0';
+		aes50_clk_a_rx_nen_o <= '1';
+		aes50_clk_b_rx_nen_o <= '1';
+		phy_rst_n_o <= online;
+	end generate;
 
 	clk_fs512_o <= clk_fs512;
 	clk_fs256_o <= clk_fs256;

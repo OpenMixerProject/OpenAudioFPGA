@@ -22,6 +22,12 @@ USE DIN TRUE CELL "b2v_inst_rmii_rxd/Inst2_IFS1P3DX2" ;
 USE DOUT TRUE CELL "b2v_inst_rmii_txd/Inst3_OFS1P3DX0" ;
 USE DOUT TRUE CELL "b2v_inst_rmii_txd/Inst3_OFS1P3DX1" ;
 USE DOUT TRUE CELL "b2v_inst_rmii_txd/Inst3_OFS1P3DX2" ;
+USE DIN TRUE CELL "b2v_inst_rmii_rxd_b/Inst2_IFS1P3DX0" ;
+USE DIN TRUE CELL "b2v_inst_rmii_rxd_b/Inst2_IFS1P3DX1" ;
+USE DIN TRUE CELL "b2v_inst_rmii_rxd_b/Inst2_IFS1P3DX2" ;
+USE DOUT TRUE CELL "b2v_inst_rmii_txd_b/Inst3_OFS1P3DX0" ;
+USE DOUT TRUE CELL "b2v_inst_rmii_txd_b/Inst3_OFS1P3DX1" ;
+USE DOUT TRUE CELL "b2v_inst_rmii_txd_b/Inst3_OFS1P3DX2" ;
 USE DOUT TRUE CELL "b2v_inst_phy_a_clk/Inst4_ODDRX1F0" ;
 USE DOUT TRUE CELL "b2v_inst_phy_b_clk/Inst4_ODDRX1F0" ;
 # RMII TX to the LAN8720A (REF_CLK In mode: tsu 4.0 ns, tihold 1.5 ns). The PHY clock is the
@@ -31,6 +37,9 @@ USE DOUT TRUE CELL "b2v_inst_phy_b_clk/Inst4_ODDRX1F0" ;
 CLOCK_TO_OUT PORT "aes50a_rmii_tx_en_out" MAX 6.000000 ns CLKNET "clk_50MHz" ;
 CLOCK_TO_OUT PORT "aes50a_rmii_txd_0_out" MAX 6.000000 ns CLKNET "clk_50MHz" ;
 CLOCK_TO_OUT PORT "aes50a_rmii_txd_1_out" MAX 6.000000 ns CLKNET "clk_50MHz" ;
+CLOCK_TO_OUT PORT "aes50b_rmii_tx_en_out" MAX 6.000000 ns CLKNET "clk_50MHz" ;
+CLOCK_TO_OUT PORT "aes50b_rmii_txd_0_out" MAX 6.000000 ns CLKNET "clk_50MHz" ;
+CLOCK_TO_OUT PORT "aes50b_rmii_txd_1_out" MAX 6.000000 ns CLKNET "clk_50MHz" ;
 # RMII RX from the LAN8720A: the IO registers capture on the FALLING edge of clk_50MHz (see
 # ip/aes50_rmii_rxd). The PHY clock edge (= our falling edge + ~4.6 ns ODDR/pad delay) launches the
 # data, valid 2 .. 14 ns later (RMII). Against the next falling edge: valid >= 1.0 ns before it,
@@ -38,6 +47,9 @@ CLOCK_TO_OUT PORT "aes50a_rmii_txd_1_out" MAX 6.000000 ns CLKNET "clk_50MHz" ;
 INPUT_SETUP PORT "aes50a_rmii_crs_dv_in" 1.000000 ns HOLD 6.000000 ns CLKNET "clk_50MHz" ;
 INPUT_SETUP PORT "aes50a_rmii_rxd_0_in" 1.000000 ns HOLD 6.000000 ns CLKNET "clk_50MHz" ;
 INPUT_SETUP PORT "aes50a_rmii_rxd_1_in" 1.000000 ns HOLD 6.000000 ns CLKNET "clk_50MHz" ;
+INPUT_SETUP PORT "aes50b_rmii_crs_dv_in" 1.000000 ns HOLD 6.000000 ns CLKNET "clk_50MHz" ;
+INPUT_SETUP PORT "aes50b_rmii_rxd_0_in" 1.000000 ns HOLD 6.000000 ns CLKNET "clk_50MHz" ;
+INPUT_SETUP PORT "aes50b_rmii_rxd_1_in" 1.000000 ns HOLD 6.000000 ns CLKNET "clk_50MHz" ;
 MAXDELAY NET "clk_50MHz" 10.000000 ns ;
 MAXDELAY NET "CLKOS_0" 10.000000 ns ;
 #
@@ -64,6 +76,17 @@ BLOCK PATH FROM CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_to
 BLOCK PATH FROM CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/mii_converters_inst/rmiigen.rmii_phy_if_inst/mac_mii_rxer" ;
 # Media clock multiplier: operand is latched and held for two cycles.
 MULTICYCLE FROM CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/media_clock_nsec_latch*" TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_media/media_mult_reg*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_input*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_mult_p*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_mult_i*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_proportional*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_int_update*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/pi_sum_raw*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/integral_sum*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_servo/freq_correction*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/b2v_wallclock/u_nco/ppb_adj_reg*" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_bmc/ann_better_r" 2.000000 X ;
+MULTICYCLE TO CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/aes67_top_inst/ptp_inst/ptp_hw_gen.b2v_bmc/ext_beats_self_r" 2.000000 X ;
 # Quasi-static LiteX CSRs (written by the host, used in other clock domains).
 BLOCK PATH FROM CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/litex_soc_aes67_bridge_inst/aes67_csr_*storage*" ;
 BLOCK PATH FROM CELL "u_dls32/u_core/gen_aes67.u_aes67/soc_top_inst/wb_bridge_top_inst/aes67_wb_bridge_inst/litex_soc_aes67_bridge_inst/aes67soc_reset_storage*" ;
@@ -198,16 +221,16 @@ IOBUF PORT "aes50a_rmii_rxd_0_in" IO_TYPE=LVCMOS33 ;
 IOBUF PORT "aes50a_rmii_rxd_1_in" IO_TYPE=LVCMOS33 ;
 IOBUF PORT "aes50a_clk1_rx_in" IO_TYPE=LVCMOS33 ;
 IOBUF PORT "aes50a_clk1_rx_nen_out" IO_TYPE=LVCMOS33 ;
-IOBUF PORT "aes50a_clk1_tx_en_out" IO_TYPE=LVCMOS33 ;
-IOBUF PORT "aes50a_clk1_tx_out" IO_TYPE=LVCMOS33 ;
+IOBUF PORT "aes50a_clk1_tx_en_out" IO_TYPE=LVCMOS33 SLEWRATE=FAST ;
+IOBUF PORT "aes50a_clk1_tx_out" IO_TYPE=LVCMOS33 SLEWRATE=FAST ;
 IOBUF PORT "aes50a_clk2_rx_in" IO_TYPE=LVCMOS33 ;
 IOBUF PORT "aes50a_clk2_rx_nen_out" IO_TYPE=LVCMOS33 ;
-IOBUF PORT "aes50a_clk2_tx_en_out" IO_TYPE=LVCMOS33 ;
-IOBUF PORT "aes50a_clk2_tx_out" IO_TYPE=LVCMOS33 ;
+IOBUF PORT "aes50a_clk2_tx_en_out" IO_TYPE=LVCMOS33 SLEWRATE=FAST ;
+IOBUF PORT "aes50a_clk2_tx_out" IO_TYPE=LVCMOS33 SLEWRATE=FAST ;
 IOBUF PORT "aes50b_rmii_clk_out" IO_TYPE=LVCMOS33 SLEWRATE=FAST ;
-IOBUF PORT "aes50b_rmii_tx_en_out" IO_TYPE=LVCMOS33 ;
-IOBUF PORT "aes50b_rmii_txd_0_out" IO_TYPE=LVCMOS33 ;
-IOBUF PORT "aes50b_rmii_txd_1_out" IO_TYPE=LVCMOS33 ;
+IOBUF PORT "aes50b_rmii_tx_en_out" IO_TYPE=LVCMOS33 SLEWRATE=FAST ;
+IOBUF PORT "aes50b_rmii_txd_0_out" IO_TYPE=LVCMOS33 SLEWRATE=FAST ;
+IOBUF PORT "aes50b_rmii_txd_1_out" IO_TYPE=LVCMOS33 SLEWRATE=FAST ;
 IOBUF PORT "aes50b_rmii_crs_dv_in" IO_TYPE=LVCMOS33 ;
 IOBUF PORT "aes50b_rmii_rxd_0_in" IO_TYPE=LVCMOS33 ;
 IOBUF PORT "aes50b_rmii_rxd_1_in" IO_TYPE=LVCMOS33 ;

@@ -35,6 +35,8 @@ set sources {
 	rtl/core/tdm_multichan_rx.vhd
 	rtl/core/tdm_multichan_tx.vhd
 	rtl/core/routing_wb.vhd
+	rtl/core/clock_select.vhd
+	rtl/core/aes50_ctrl_wb.vhd
 	rtl/core/aes50_rst.vhd
 	rtl/core/openaudio_core.vhd
 	litex_soc/build/xilinx/gateware/openaudio_soc.v

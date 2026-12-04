@@ -51,6 +51,7 @@ burst-capable SPIBone fork in `litex_soc/spi_bone.py`. LiteX and migen are pinne
 | `0x00000000` | 64 KiB | CSRs: `ctrl` (reset, scratch, bus errors), `core` (`info`, `version`, `config` = `cfg_bits_o`), see `litex_soc/build/<family>/csr.csv` |
 | `0x80000000` | 64 KiB | routing matrix: word *n* = destination channel `line * 8 + channel`, value = source `line * 8 + channel + 1`, 0 = off |
 | `0x90000000` | 128 KiB | AES67 core (register window of its `aes67_bridge` `csr.csv`) |
+| `0xA0000000` | 64 KiB | clock select (`0xA0000000`: select, status; `rtl/core/clock_select.vhd`) and one register set per AES50 core *k* (`0xA0000100 + 0x100 * k`: control with the system mode, status; `rtl/core/aes50_ctrl_wb.vhd`) |
 
 
 On Linux the bus belongs to the `spibone` kernel driver [wishbone-spi](https://github.com/OpenMixerProject/wishbone-spi),
@@ -145,8 +146,12 @@ data line and the slot order within a line are not measured.
 ## DLS32 (S32 / DL32)
 
 Behringer S32 / Midas DL32 stage box (Lattice ECP5 LFE5U-25F, GD32F303 housekeeping MCU).
-`consoles/dls32/dls32_common.vhd`: startup sequence, CS2000 setup, UltraNet and the core. One
-AES67 port (AES50 A) with PTP in the FPGA (`G_AES67_HW_PTP`), no AES50 core. The MCU is the
+`consoles/dls32/dls32_common.vhd`: startup sequence, CS2000 setup, UltraNet and the core. Port A
+carries an AES50 core (`G_AES50_PORTS`, default 1; AES50 slave after configuration), port B
+the AES67 core with PTP in the FPGA (`G_AES67_HW_PTP`). The audio PLL takes the reference the
+clock select of the core gives it. Automatic mode: AES67 while its port receives frames (the
+AES50 port then is an AES50 master), else the AES50 port if it has a link (it then is the
+AES50 slave), else AES67 running free. The host can force a source and the AES50 mode. The MCU is the
 SPIBone master on the control bus and releases the converter resets through `core_config`
 (bit 0 A/D, bit 1 D/A).
 
@@ -155,6 +160,7 @@ SPIBone master on the control bus and releases the converter resets through `cor
 | 0 - 1 | A/D 1-16 | D/A 1-16 |
 | 2 - 3 | A/D 17-32 | UltraNet P16 A / B |
 | 4 - 7 | AES67 RX | AES67 TX |
+| 8 - 13 | AES50 RX | AES50 TX |
 
 ```
 ./build.sh dls32

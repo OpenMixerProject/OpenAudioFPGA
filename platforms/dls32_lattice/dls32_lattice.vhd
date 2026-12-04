@@ -12,10 +12,7 @@
 -- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 -- GNU General Public License for more details.
 --
---
--- Top level: pins, PLLs, IO registers. Port "AES50 A" carries AES67, port "AES50 B" is
--- idle (its PHY gets the reference clock, nothing is sent). The AES50 clock transceivers
--- of both ports are switched off. ADAT and AES3 outputs are not driven yet.
+
 --
 -- The PLLs and IO registers are the Clarity Designer modules of platforms/x32_lattice/ip.
 
@@ -23,6 +20,9 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 entity dls32_lattice is
+	generic (
+		G_AES50_PORTS			: natural range 0 to 1 := 1		-- AES50 core on port A
+	);
 	port (
 		fpgaclk					: in  std_logic;	-- 16 MHz oscillator
 
@@ -78,7 +78,7 @@ entity dls32_lattice is
 		phy_mdc_out				: out std_logic;
 		phy_mdio				: in  std_logic;
 
-		-- port "AES50 A": AES67
+		-- port "AES50 A": AES50
 		aes50a_rmii_crs_dv_in	: in  std_logic;
 		aes50a_rmii_rxd_0_in	: in  std_logic;
 		aes50a_rmii_rxd_1_in	: in  std_logic;
@@ -95,7 +95,7 @@ entity dls32_lattice is
 		aes50a_clk2_tx_en_out	: out std_logic;
 		aes50a_clk2_tx_out		: out std_logic;
 
-		-- port "AES50 B": idle
+		-- port "AES50 B": AES67
 		aes50b_rmii_crs_dv_in	: in  std_logic;
 		aes50b_rmii_rxd_0_in	: in  std_logic;
 		aes50b_rmii_rxd_1_in	: in  std_logic;
@@ -177,12 +177,18 @@ architecture rtl of dls32_lattice is
 	signal rst				: std_logic;
 
 	-- RMII at the IO registers: bit 0 = CRS_DV / TX_EN, bits 2 .. 1 = RXD / TXD
-	signal rmii_rxd_in		: std_logic_vector(2 downto 0);
-	signal rmii_rxd_reg		: std_logic_vector(2 downto 0);
-	signal rmii_txd_reg		: std_logic_vector(2 downto 0);
-	signal rmii_txd_out		: std_logic_vector(2 downto 0);
-	signal rmii_tx_en		: std_logic;
-	signal rmii_txd			: std_logic_vector(1 downto 0);
+	signal rmii_a_rxd_in	: std_logic_vector(2 downto 0);
+	signal rmii_a_rxd_reg	: std_logic_vector(2 downto 0);
+	signal rmii_a_txd_reg	: std_logic_vector(2 downto 0);
+	signal rmii_a_txd_out	: std_logic_vector(2 downto 0);
+	signal rmii_b_rxd_in	: std_logic_vector(2 downto 0);
+	signal rmii_b_rxd_reg	: std_logic_vector(2 downto 0);
+	signal rmii_b_txd_reg	: std_logic_vector(2 downto 0);
+	signal rmii_b_txd_out	: std_logic_vector(2 downto 0);
+	signal rmii_crs_dv		: std_logic_vector(1 downto 0);
+	signal rmii_rxd			: std_logic_vector(3 downto 0);
+	signal rmii_tx_en		: std_logic_vector(1 downto 0);
+	signal rmii_txd			: std_logic_vector(3 downto 0);
 	signal phy_clk_data		: std_logic_vector(1 downto 0);
 	signal phy_a_clk		: std_logic_vector(0 to 0);
 	signal phy_b_clk		: std_logic_vector(0 to 0);
@@ -216,29 +222,56 @@ begin
 	------------------------------------------------------------------------
 	phy_clk_data <= "10";
 
-	rmii_rxd_in <= aes50a_rmii_rxd_1_in & aes50a_rmii_rxd_0_in & aes50a_rmii_crs_dv_in;
+	rmii_a_rxd_in <= aes50a_rmii_rxd_1_in & aes50a_rmii_rxd_0_in & aes50a_rmii_crs_dv_in;
 
 	b2v_inst_rmii_rxd : aes50_rmii_rxd
 		port map (
 			clkin => clk_50MHz,
 			reset => rst,
-			datain => rmii_rxd_in,
+			datain => rmii_a_rxd_in,
 			sclk => open,
-			q => rmii_rxd_reg);
+			q => rmii_a_rxd_reg);
 
-	rmii_txd_reg <= rmii_txd & rmii_tx_en;
+	rmii_a_txd_reg <= rmii_txd(1 downto 0) & rmii_tx_en(0);
 
 	b2v_inst_rmii_txd : aes50_rmii_txd
 		port map (
 			refclk => clk_50MHz,
 			reset => rst,
-			data => rmii_txd_reg,
+			data => rmii_a_txd_reg,
 			clkout => open,
-			dout => rmii_txd_out);
+			dout => rmii_a_txd_out);
 
-	aes50a_rmii_tx_en_out <= rmii_txd_out(0);
-	aes50a_rmii_txd_0_out <= rmii_txd_out(1);
-	aes50a_rmii_txd_1_out <= rmii_txd_out(2);
+	aes50a_rmii_tx_en_out <= rmii_a_txd_out(0);
+	aes50a_rmii_txd_0_out <= rmii_a_txd_out(1);
+	aes50a_rmii_txd_1_out <= rmii_a_txd_out(2);
+
+	rmii_b_rxd_in <= aes50b_rmii_rxd_1_in & aes50b_rmii_rxd_0_in & aes50b_rmii_crs_dv_in;
+
+	b2v_inst_rmii_rxd_b : aes50_rmii_rxd
+		port map (
+			clkin => clk_50MHz,
+			reset => rst,
+			datain => rmii_b_rxd_in,
+			sclk => open,
+			q => rmii_b_rxd_reg);
+
+	rmii_b_txd_reg <= rmii_txd(3 downto 2) & rmii_tx_en(1);
+
+	b2v_inst_rmii_txd_b : aes50_rmii_txd
+		port map (
+			refclk => clk_50MHz,
+			reset => rst,
+			data => rmii_b_txd_reg,
+			clkout => open,
+			dout => rmii_b_txd_out);
+
+	aes50b_rmii_tx_en_out <= rmii_b_txd_out(0);
+	aes50b_rmii_txd_0_out <= rmii_b_txd_out(1);
+	aes50b_rmii_txd_1_out <= rmii_b_txd_out(2);
+
+	rmii_crs_dv <= rmii_b_rxd_reg(0) & rmii_a_rxd_reg(0);
+	rmii_rxd <= rmii_b_rxd_reg(2 downto 1) & rmii_a_rxd_reg(2 downto 1);
 
 	b2v_inst_phy_a_clk : aes50_clk_ddr
 		port map (
@@ -259,23 +292,12 @@ begin
 	aes50a_rmii_clk_out <= phy_a_clk(0);
 	aes50b_rmii_clk_out <= phy_b_clk(0);
 
-	-- port B: nothing is sent
-	aes50b_rmii_tx_en_out <= '0';
-	aes50b_rmii_txd_0_out <= '0';
-	aes50b_rmii_txd_1_out <= '0';
-
 	-- the PHYs keep their strapped configuration
 	phy_mdc_out <= '0';
 
 	------------------------------------------------------------------------
-	-- AES50 clock transceivers: drivers and receivers off
+	-- AES50 clock transceivers of port B: drivers and receivers off
 	------------------------------------------------------------------------
-	aes50a_clk1_tx_out <= '0';
-	aes50a_clk1_tx_en_out <= '0';
-	aes50a_clk1_rx_nen_out <= '1';
-	aes50a_clk2_tx_out <= '0';
-	aes50a_clk2_tx_en_out <= '0';
-	aes50a_clk2_rx_nen_out <= '1';
 	aes50b_clk1_tx_out <= '0';
 	aes50b_clk1_tx_en_out <= '0';
 	aes50b_clk1_rx_nen_out <= '1';
@@ -288,6 +310,7 @@ begin
 	------------------------------------------------------------------------
 	u_dls32 : entity work.dls32_common
 		generic map (
+			G_AES50_PORTS => G_AES50_PORTS,
 			G_AES67_HW_PTP => true,
 			G_PLATFORM_ID => 4)
 		port map (
@@ -318,11 +341,19 @@ begin
 			p16_a_txm_o => P16_A_TXM,
 			p16_b_txp_o => P16_B_TXP,
 			p16_b_txm_o => P16_B_TXM,
-			rmii_crs_dv_i => rmii_rxd_reg(0),
-			rmii_rxd_i => rmii_rxd_reg(2 downto 1),
+			rmii_crs_dv_i => rmii_crs_dv,
+			rmii_rxd_i => rmii_rxd,
 			rmii_tx_en_o => rmii_tx_en,
 			rmii_txd_o => rmii_txd,
-			phy_rst_n_o => phy_rst_n_out);
+			phy_rst_n_o => phy_rst_n_out,
+			aes50_clk_a_rx_i => aes50a_clk1_rx_in,
+			aes50_clk_a_tx_o => aes50a_clk1_tx_out,
+			aes50_clk_a_tx_en_o => aes50a_clk1_tx_en_out,
+			aes50_clk_a_rx_nen_o => aes50a_clk1_rx_nen_out,
+			aes50_clk_b_rx_i => aes50a_clk2_rx_in,
+			aes50_clk_b_tx_o => aes50a_clk2_tx_out,
+			aes50_clk_b_tx_en_o => aes50a_clk2_tx_en_out,
+			aes50_clk_b_rx_nen_o => aes50a_clk2_rx_nen_out);
 
 	ad_data <= AD_DATA3 & AD_DATA2 & AD_DATA1 & AD_DATA0;
 	DA_DATA0 <= da_data(0);

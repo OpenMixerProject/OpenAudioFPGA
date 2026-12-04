@@ -17,7 +17,8 @@
 -- AUX codec: 16 inputs (two TDM8 lines from the input cards), 8 line outputs, a
 -- CS4345 headphone DAC and two network ports. This file is consoles/x32/x32_common.vhd
 -- reduced to that: the network ports are used as on the X32 (AES50 cores first, the
--- AES67 core on the port after them), the AES67 core is the clock master.
+-- AES67 core on the port after them), the clock select of the core chooses
+-- the audio clock (AES67 while its port receives, else the AES50 port as AES50 slave).
 --
 -- The control processor is an STM32F103 on the control bus (SPIBone). It runs no PTP
 -- stack, so the AES67 core does PTP itself (G_AES67_HW_PTP), as on the DLS32.
@@ -48,7 +49,7 @@ entity s16_common is
 		io_rst_o			: out std_logic;	-- reset pulse for the IO registers of the top level
 
 		-- CS2000 PLL
-		pll_in_o			: out std_logic;	-- 24.576 MHz from the AES67 core (16 MHz without it)
+		pll_in_o			: out std_logic;	-- 64 fs from the clock select of the core (16 MHz without AES67)
 		pll_out_i			: in  std_logic;	-- 1024 fs
 		pll_ncs_o			: out std_logic;
 		pll_cclk_o			: out std_logic;
@@ -112,7 +113,8 @@ architecture rtl of s16_common is
 	end function;
 	constant C_LINES		: natural := C_AES67_LINE + f_aes67_lines;
 
-	-- AES50 system mode of every core: "10", as on the X32
+	-- Fixed AES50 system mode of every core: "10", AES50 master. With AES67 it is only used
+	-- if the host switches a core to it: G_AES50_AUTO_MODE lets the clock select decide.
 	function f_aes50_sys_mode return std_logic_vector is
 		variable v : std_logic_vector(2 * G_AES50_PORTS - 1 downto 0);
 	begin
@@ -123,11 +125,11 @@ architecture rtl of s16_common is
 	end function;
 
 	-- CS2000 ratio PLL_OUT / PLL_IN (12.20 fixed point): x3.072 from the 16 MHz oscillator,
-	-- x2 from the 24.576 MHz of the AES67 core
+	-- x16 from the 64 fs reference of the clock select (with AES67)
 	function f_pll_ratio return std_logic_vector is
 	begin
 		if G_AES67 then
-			return x"00200000";
+			return x"01000000";
 		else
 			return x"003126E9";
 		end if;
@@ -156,6 +158,7 @@ architecture rtl of s16_common is
 	signal pll_rst			: std_logic;
 	signal rst				: std_logic;
 	signal online			: std_logic;
+	signal phy_released		: std_logic := '0';
 	signal aes50_rst		: std_logic;
 	signal aes50_sys_mode	: std_logic_vector(2 * G_AES50_PORTS - 1 downto 0);
 
@@ -257,6 +260,7 @@ begin
 			G_TDM_LINES_OUT => C_LINES,
 			G_AES50_PORTS => G_AES50_PORTS,
 			G_AES50_FIRST_LINE => C_BASE_LINES,
+			G_AES50_AUTO_MODE => G_AES67,	-- without AES67 there is no clock select: fixed AES50 master
 			G_AES50_UART_AUX => false,		-- no UART between the cores and the STM32
 			G_AES50_TDM_AUX => true,
 			G_AES67 => G_AES67,
@@ -305,7 +309,7 @@ begin
 			aes67_rmii_tx_en_o => c67_rmii_tx_en,
 			aes67_rmii_txd_o => c67_rmii_txd,
 			aes67_irq_o => c67_irq,
-			aes67_pll_ref_o => c67_pll_ref);
+			pll_ref_o => c67_pll_ref);
 
 	------------------------------------------------------------------------
 	-- network
@@ -349,17 +353,24 @@ begin
 		end generate;
 	end generate;
 
-	-- Both PHYs share the reset line. The AES50 core releases it once after its own
-	-- start and never pulls it again, so the first core can have it.
 	gen_phy_rst_aes50 : if G_AES50_PORTS > 0 generate
-		phy_rst_n_o <= c50_phy_rst_n(0);
+		process (clk_50m_i)
+		begin
+			if rising_edge(clk_50m_i) then
+				if online = '0' then
+					phy_released <= '0';
+				elsif c50_phy_rst_n(0) = '1' then
+					phy_released <= '1';
+				end if;
+			end if;
+		end process;
+		phy_rst_n_o <= phy_released;
 	end generate;
 
 	gen_phy_rst : if G_AES50_PORTS = 0 generate
 		phy_rst_n_o <= online;
 	end generate;
 
-	-- AES67: the core is the clock master (its NCO is the reference of the audio PLL)
 	gen_aes67_clk : if G_AES67 generate
 		pll_in_o <= c67_pll_ref;
 	end generate;

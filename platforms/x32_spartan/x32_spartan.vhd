@@ -178,6 +178,7 @@ architecture rtl of x32_spartan is
 	signal clk_100MHz		: std_logic;
 	signal clk_24_576MHz	: std_logic;
 	signal clk_12_288MHz	: std_logic;
+	signal clk_3_072MHz		: std_logic;
 	signal tdm_fs			: std_logic;
 
 	signal pripll_rst		: std_logic;
@@ -359,6 +360,7 @@ begin
 			pll_cdata_o => PLL_CDATA,
 			clk_fs512_o => clk_24_576MHz,
 			clk_fs256_o => clk_12_288MHz,
+			clk_fs64_o => clk_3_072MHz,
 			fsync_o => tdm_fs,
 			spi_ncs_i => SPI_nCS0,
 			spi_clk_i => SPI_CLK,
@@ -452,7 +454,7 @@ begin
 	CARD_FSYNC <= tdm_fs;
 	D_CLK <= clk_12_288MHz;
 	D_FS <= tdm_fs;
-	D_CLK2 <= clk_12_288MHz;	-- as before on this board (the ECP5 board gets 24.576 MHz)
+	D_CLK2 <= clk_3_072MHz;		-- bit clock #2 of DSP2: 64 fs (OpenX32 e847188)
 	D_FS2 <= tdm_fs;
 	DA_nRESET <= conv_nrst;
 	AD_nRESET <= conv_nrst;
