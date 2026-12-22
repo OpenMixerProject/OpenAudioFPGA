@@ -51,7 +51,7 @@ burst-capable SPIBone fork in `litex_soc/spi_bone.py`. LiteX and migen are pinne
 | `0x00000000` | 64 KiB | CSRs: `ctrl` (reset, scratch, bus errors), `core` (`info`, `version`, `config` = `cfg_bits_o`), see `litex_soc/build/<family>/csr.csv` |
 | `0x80000000` | 64 KiB | routing matrix: word *n* = destination channel `line * 8 + channel`, value = source `line * 8 + channel + 1`, 0 = off |
 | `0x90000000` | 128 KiB | AES67 core (register window of its `aes67_bridge` `csr.csv`) |
-| `0xA0000000` | 64 KiB | clock select (`0xA0000000`: select, status; `rtl/core/clock_select.vhd`) and one register set per AES50 core *k* (`0xA0000100 + 0x100 * k`: control with the system mode, status; `rtl/core/aes50_ctrl_wb.vhd`) |
+| `0xA0000000` | 64 KiB | clock select (`0xA0000000`: select, status; `rtl/core/clock_select.vhd`) and one register set per AES50 core *k* (`0xA0000100 + 0x100 * k`: control with the system mode, status; `rtl/core/aes50_ctrl_wb.vhd`. With `G_AES50_UART_WB` also the aux channel of the core as byte FIFOs: status at `+0x10`, data at `+0x40`; `rtl/core/aes50_aux_wb.vhd`) |
 
 
 On Linux the bus belongs to the `spibone` kernel driver [wishbone-spi](https://github.com/OpenMixerProject/wishbone-spi),

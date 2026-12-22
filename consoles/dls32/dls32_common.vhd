@@ -195,7 +195,8 @@ begin
 			G_AES50_PORTS => G_AES50_PORTS,
 			G_AES50_FIRST_LINE => C_AES50_LINE,
 			G_AES50_AUTO_MODE => true,		-- the clock select decides who is the AES50 slave
-			G_AES50_UART_AUX => false,		-- no UART between the core and the MCU
+			G_AES50_UART_AUX => true,
+			G_AES50_UART_WB => true,		-- no UART between the core and the MCU: aux channel on the control bus
 			G_AES50_TDM_AUX => true,
 			G_AES67 => true,
 			G_AES67_FIRST_LINE => C_AES67_LINE,

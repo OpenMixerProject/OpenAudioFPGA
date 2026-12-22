@@ -80,6 +80,8 @@ entity openaudio_core is
 		G_AES50_AUTO_MODE		: boolean := false;		-- true: the clock select decides which AES50 port is slave,
 												-- false: aes50_sys_mode_i (the host can change both)
 		G_AES50_UART_AUX		: boolean := true;		-- aux channel over UART
+		G_AES50_UART_WB			: boolean := false;		-- that UART on the control bus (aes50_aux_wb.vhd) instead
+														-- of aes50_uart_i; aes50_uart_o still shows the received bytes
 		G_AES50_TDM_AUX			: boolean := true;		-- aux channel over the 7th TDM line
 		G_AES50_UART_FIFO_AW	: natural := 11;		-- UART FIFOs: 2**n - 1 bytes
 		G_AES50_UART_BAUD		: positive := 115200;	-- baudrate of the aux UARTs
@@ -221,6 +223,8 @@ architecture rtl of openaudio_core is
 	signal aes50_avail		: std_logic_vector(G_AES50_PORTS - 1 downto 0);
 	signal aes50_restart	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
 	signal aes50_pll_ref	: std_logic_vector(G_AES50_PORTS - 1 downto 0);
+	signal aes50_uart_rx	: std_logic_vector(G_AES50_PORTS - 1 downto 0);		-- from the cores
+	signal aes50_uart_tx	: std_logic_vector(G_AES50_PORTS - 1 downto 0);		-- to the cores
 	signal aes67_pll_ref	: std_logic;
 	signal fs_follow_aes67	: std_logic;
 	signal core_info		: std_logic_vector(31 downto 0);
@@ -596,6 +600,11 @@ begin
 		constant C_LINE	: natural := G_AES50_FIRST_LINE + C_AES50_LINES * k;
 		signal aes50_tdm_in		: std_logic_vector(6 downto 0);
 		signal aes50_tdm_out	: std_logic_vector(6 downto 0);
+		signal ctrl_s2m			: t_wb_s2m;
+		signal aux_s2m			: t_wb_s2m;
+		signal ctrl_stb			: std_logic;
+		signal aux_stb			: std_logic;
+		signal aux_sel			: std_logic;
 	begin
 		aes50_tdm_in <= aes50_tdm_aux_i(k) & tdm_tx(C_LINE + C_AES50_LINES - 1 downto C_LINE);
 		tdm_rx(C_LINE + C_AES50_LINES - 1 downto C_LINE) <= aes50_tdm_out(C_AES50_LINES - 1 downto 0);
@@ -608,13 +617,13 @@ begin
 				wb_clk_i => clk50_i,
 				wb_adr_i => clkctl_m2s.adr,
 				wb_dat_i => clkctl_m2s.dat,
-				wb_dat_o => slot_s2m(1 + k).dat,
+				wb_dat_o => ctrl_s2m.dat,
 				wb_sel_i => clkctl_m2s.sel,
 				wb_cyc_i => clkctl_m2s.cyc,
-				wb_stb_i => slot_stb(1 + k),
+				wb_stb_i => ctrl_stb,
 				wb_we_i => clkctl_m2s.we,
-				wb_ack_o => slot_s2m(1 + k).ack,
-				wb_err_o => slot_s2m(1 + k).err,
+				wb_ack_o => ctrl_s2m.ack,
+				wb_err_o => ctrl_s2m.err,
 				sys_mode_default_i => aes50_sys_mode_i(2 * k + 1 downto 2 * k),
 				rst_i => aes50_rst_i,
 				restart_i => aes50_restart(k),
@@ -623,6 +632,39 @@ begin
 				aes_ok_i => aes50_ok(k),
 				sys_mode_o => aes50_sys_mode(2 * k + 1 downto 2 * k),
 				rst_o => aes50_rst(k));
+
+		-- words 0 .. 3 of the slot: control and status, the rest: aux channel
+		gen_aux_wb : if G_AES50_UART_AUX and G_AES50_UART_WB generate
+			aux_sel <= '1' when clkctl_m2s.adr(5 downto 2) /= "0000" else '0';
+			ctrl_stb <= slot_stb(1 + k) and not aux_sel;
+			aux_stb <= slot_stb(1 + k) and aux_sel;
+			slot_s2m(1 + k) <= aux_s2m when aux_sel = '1' else ctrl_s2m;
+
+			u_aes50_aux : entity work.aes50_aux_wb
+				generic map (
+					G_FIFO_AW => G_AES50_UART_FIFO_AW)
+				port map (
+					wb_clk_i => clk50_i,
+					wb_adr_i => clkctl_m2s.adr,
+					wb_dat_i => clkctl_m2s.dat,
+					wb_dat_o => aux_s2m.dat,
+					wb_cyc_i => clkctl_m2s.cyc,
+					wb_stb_i => aux_stb,
+					wb_we_i => clkctl_m2s.we,
+					wb_ack_o => aux_s2m.ack,
+					wb_err_o => aux_s2m.err,
+					clks_per_bit_i => C_AES50_UART_CLKS,
+					uart_rx_i => aes50_uart_rx(k),
+					uart_tx_o => aes50_uart_tx(k));
+		end generate;
+
+		gen_no_aux_wb : if not (G_AES50_UART_AUX and G_AES50_UART_WB) generate
+			ctrl_stb <= slot_stb(1 + k);
+			slot_s2m(1 + k) <= ctrl_s2m;
+			aes50_uart_tx(k) <= aes50_uart_i(k);
+		end generate;
+
+		aes50_uart_o(k) <= aes50_uart_rx(k);
 
 		u_aes50 : entity work.aes50_core
 			generic map (
@@ -672,8 +714,8 @@ begin
 				aes_ok_o => aes50_ok(k),
 				rx_blk_drop_o => open,
 				dbg_o => open,
-				uart_o => aes50_uart_o(k),
-				uart_i => aes50_uart_i(k),
+				uart_o => aes50_uart_rx(k),
+				uart_i => aes50_uart_tx(k),
 				debug_out_signal_pulse_len_i => C_AES50_10MS,
 				first_transmit_start_counter_48k_i => 0,				-- not used in v2
 				first_transmit_start_counter_44k1_i => 0,				-- not used in v2
