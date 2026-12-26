@@ -78,10 +78,10 @@ entity openaudio_core is
 		G_AES50_FIRST_LINE		: natural := 14;		-- first TDM line of AES50 core 0
 		G_AES50_SUPPORT_44K1	: boolean := false;		-- false: half-size sample RAMs, 48k only
 		G_AES50_AUTO_MODE		: boolean := false;		-- true: the clock select decides which AES50 port is slave,
-												-- false: aes50_sys_mode_i (the host can change both)
+		-- false: aes50_sys_mode_i (the host can change both)
 		G_AES50_UART_AUX		: boolean := true;		-- aux channel over UART
 		G_AES50_UART_WB			: boolean := false;		-- that UART on the control bus (aes50_aux_wb.vhd) instead
-														-- of aes50_uart_i; aes50_uart_o still shows the received bytes
+		-- of aes50_uart_i; aes50_uart_o still shows the received bytes
 		G_AES50_TDM_AUX			: boolean := true;		-- aux channel over the 7th TDM line
 		G_AES50_UART_FIFO_AW	: natural := 11;		-- UART FIFOs: 2**n - 1 bytes
 		G_AES50_UART_BAUD		: positive := 115200;	-- baudrate of the aux UARTs
@@ -104,7 +104,7 @@ entity openaudio_core is
 		-- audio clocks
 		clk_fs1024_i		: in  std_logic;			-- 1024 fs (49.152 MHz at 48 kHz) from the audio PLL
 		fs_sync_i			: in  std_logic := '0';		-- optional: frame sync of an external clock master, '0' = free running
-														-- (not used with G_AES67)
+		-- (not used with G_AES67)
 		clk_fs512_o			: out std_logic;			-- 512 fs
 		clk_fs256_o			: out std_logic;			-- 256 fs = TDM8 bit clock
 		clk_fs64_o			: out std_logic;			-- 64 fs

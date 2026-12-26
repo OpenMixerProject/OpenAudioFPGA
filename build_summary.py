@@ -55,7 +55,10 @@ def print_paths(failing, worst):
         for path in paths[:MAX_PATHS]:
             print_path(*path)
         if errors > min(len(paths), MAX_PATHS):
-            print("        ... and %d more (%d listed in the timing report)" % (errors - min(len(paths), MAX_PATHS), len(paths)))
+            print(
+                "        ... and %d more (%d listed in the timing report)"
+                % (errors - min(len(paths), MAX_PATHS), len(paths))
+            )
     if not failing and worst:
         print("      tightest path:")
         print_path(*worst)
@@ -91,7 +94,9 @@ def lattice_table(section):
                 name = ""
             continue
         failed = line.rstrip().endswith("*")
-        rows.append((" ".join(name.split()).rstrip(";").strip(), cells[1], cells[2], failed))
+        rows.append(
+            (" ".join(name.split()).rstrip(";").strip(), cells[1], cells[2], failed)
+        )
         name = ""
     return rows
 
@@ -117,17 +122,30 @@ def lattice_paths(report):
             r"Source:\s+\S+\s+\S+\s+(\S+)\s+\(from (\S+) [+-]\)\s+"
             r"Destination:\s+\S+\s+.*?\s+(\S+)\s+\(to (\S+) [+-]\)\s+"
             r"Delay:\s+([\d.]+)ns[^\n]*?(\d+) logic levels",
-            body, re.M,
+            body,
+            re.M,
         ):
             kind, slack, src, src_clk, dst, dst_clk, delay, levels = m.groups()
-            clocks = lattice_short(src_clk) if src_clk == dst_clk else "%s -> %s" % (lattice_short(src_clk), lattice_short(dst_clk))
-            detail = "delay %s ns, %s logic level(s), clock %s" % (delay, levels, clocks)
+            clocks = (
+                lattice_short(src_clk)
+                if src_clk == dst_clk
+                else "%s -> %s" % (lattice_short(src_clk), lattice_short(dst_clk))
+            )
+            detail = "delay %s ns, %s logic level(s), clock %s" % (
+                delay,
+                levels,
+                clocks,
+            )
             slack = float(slack) if kind == "Passed" else -float(slack)
             paths.append((slack, src, dst, detail))
         bad = [p for p in paths if p[0] < 0]
         if bad:
             failing[name] = (int(err.group(1)) if err else len(bad), bad)
-        elif paths and head.startswith("FREQUENCY") and (worst is None or paths[0][0] < worst[0]):
+        elif (
+            paths
+            and head.startswith("FREQUENCY")
+            and (worst is None or paths[0][0] < worst[0])
+        ):
             worst = paths[0]
     return failing, worst
 
@@ -147,10 +165,19 @@ def summary_lattice(mrp, twr):
         section = section.split("Clock Domains Analysis")[0]
         rows = [r for r in lattice_table(section) if r[1] not in ("-", "")]
         bad = [r for r in rows if r[3]]
-        print("    %s: %s" % (title, "%d preference(s) NOT met" % len(bad) if bad else "all preferences met"))
+        print(
+            "    %s: %s"
+            % (
+                title,
+                "%d preference(s) NOT met" % len(bad) if bad else "all preferences met",
+            )
+        )
         for name, want, got, failed in rows:
             if failed:
-                print("      %-60s %12s -> %12s  <-- not met" % (lattice_short(name), want, got))
+                print(
+                    "      %-60s %12s -> %12s  <-- not met"
+                    % (lattice_short(name), want, got)
+                )
             elif title == "setup" and name.startswith("FREQUENCY"):
                 print("      %-60s %12s -> %12s" % (lattice_short(name), want, got))
         failing, worst = lattice_paths(report)
@@ -164,9 +191,18 @@ def summary_lattice(mrp, twr):
 # Xilinx (ISE)
 # ---------------------------------------------------------------------------
 XILINX_RESOURCES = [
-    ("Slice flip flops", r"Number of Slice Flip Flops:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%"),
-    ("4 input LUTs", r"Total Number of 4 input LUTs:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%"),
-    ("Occupied slices", r"Number of occupied Slices:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%"),
+    (
+        "Slice flip flops",
+        r"Number of Slice Flip Flops:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%",
+    ),
+    (
+        "4 input LUTs",
+        r"Total Number of 4 input LUTs:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%",
+    ),
+    (
+        "Occupied slices",
+        r"Number of occupied Slices:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%",
+    ),
     ("Block RAM", r"Number of RAMB16BWEs:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%"),
     ("Multipliers", r"Number of MULT18X18SIOs:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%"),
     ("IO pins", r"Number of bonded IOBs:\s+([\d,]+) out of\s+([\d,]+)\s+(\d+)%"),
@@ -184,7 +220,8 @@ def xilinx_paths(block):
         r"\s+Destination:\s+(\S+)[^\n]*\n"
         r"(?:\s+Requirement:[^\n]*\n)?"
         r"\s+Data Path Delay:\s+([\d.]+)ns \(Levels of Logic = (\d+)\)",
-        block, re.M,
+        block,
+        re.M,
     ):
         kind, slack, src, dst, delay, levels = m.groups()
         detail = "delay %s ns, %s logic level(s)" % (delay, levels)
@@ -210,14 +247,22 @@ def summary_xilinx(mrp, twr):
             bad = [p for p in paths if p[0] < 0]
             if bad:
                 count = re.search(r"(\d+) %s errors" % kind, block)
-                failing["%s (%s)" % (name, kind)] = (int(count.group(1)) if count else len(bad), bad)
-            elif paths and kind == "setup" and (worst is None or paths[0][0] < worst[0]):
+                failing["%s (%s)" % (name, kind)] = (
+                    int(count.group(1)) if count else len(bad),
+                    bad,
+                )
+            elif (
+                paths and kind == "setup" and (worst is None or paths[0][0] < worst[0])
+            ):
                 worst = paths[0]
         if not per:
             continue
         period = float(per.group(1))
         flag = "  <-- %s errors" % err.group(1) if err and err.group(1) != "0" else ""
-        print("      %-24s %-32s min. period %7.3f ns = %7.3f MHz%s" % (name, want, period, 1000.0 / period, flag))
+        print(
+            "      %-24s %-32s min. period %7.3f ns = %7.3f MHz%s"
+            % (name, want, period, 1000.0 / period, flag)
+        )
     print_paths(failing, worst)
     m = re.search(r"Timing errors:\s*\d+[^\n]*", twr)
     if m:
@@ -230,7 +275,9 @@ SUMMARIES = {"lattice": summary_lattice, "xilinx": summary_xilinx}
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Resource and timing summary of an FPGA build")
+    parser = argparse.ArgumentParser(
+        description="Resource and timing summary of an FPGA build"
+    )
     parser.add_argument("family", choices=sorted(SUMMARIES))
     parser.add_argument("mrp", help="map report")
     parser.add_argument("twr", help="timing report")

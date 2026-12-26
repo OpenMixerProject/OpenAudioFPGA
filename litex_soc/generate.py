@@ -51,51 +51,70 @@ from litex.soc.interconnect.csr import CSRStatus, CSRStorage, CSRField
 from spi_bone import SPIBone
 
 
-SYS_CLK_FREQ = 50e6     # the RMII clock of the X32 (clk_50m_i of x32_common)
+SYS_CLK_FREQ = 50e6  # the RMII clock of the X32 (clk_50m_i of x32_common)
 
 # Wishbone slaves outside of the SoC: (bus name, byte origin, byte size)
 WB_SLAVES = [
-    ("routing", 0x80000000, 0x10000),   # routing matrix, one word per destination
-    ("aes67",   0x90000000, 0x20000),   # AES67 core (aes67_bridge window)
-    ("clkctl",  0xA0000000, 0x10000),   # clock select and AES50 cores (registers: openaudio_core.vhd)
+    ("routing", 0x80000000, 0x10000),  # routing matrix, one word per destination
+    ("aes67", 0x90000000, 0x20000),  # AES67 core (aes67_bridge window)
+    (
+        "clkctl",
+        0xA0000000,
+        0x10000,
+    ),  # clock select and AES50 cores (registers: openaudio_core.vhd)
 ]
 
 
 # -- IO ----------------------------------------------------------------------------
 
+
 def _wb_pads(name):
-    return (name, 0,
-        Subsignal("adr",   Pins(30)),
+    return (
+        name,
+        0,
+        Subsignal("adr", Pins(30)),
         Subsignal("dat_w", Pins(32)),
         Subsignal("dat_r", Pins(32)),
-        Subsignal("sel",   Pins(4)),
-        Subsignal("cyc",   Pins(1)),
-        Subsignal("stb",   Pins(1)),
-        Subsignal("we",    Pins(1)),
-        Subsignal("cti",   Pins(3)),
-        Subsignal("bte",   Pins(2)),
-        Subsignal("ack",   Pins(1)),
-        Subsignal("err",   Pins(1)),
+        Subsignal("sel", Pins(4)),
+        Subsignal("cyc", Pins(1)),
+        Subsignal("stb", Pins(1)),
+        Subsignal("we", Pins(1)),
+        Subsignal("cti", Pins(3)),
+        Subsignal("bte", Pins(2)),
+        Subsignal("ack", Pins(1)),
+        Subsignal("err", Pins(1)),
     )
+
 
 _io = [
     ("clk_sys", 0, Pins(1)),
-    ("spibone", 0,
-        Subsignal("clk",  Pins(1)),
+    (
+        "spibone",
+        0,
+        Subsignal("clk", Pins(1)),
         Subsignal("cs_n", Pins(1)),
         Subsignal("mosi", Pins(1)),
         Subsignal("miso", Pins(1)),
     ),
     # static information about the build (from the VHDL generics) and the config bits
-    ("core", 0,
-        Subsignal("info",    Pins(32)),
+    (
+        "core",
+        0,
+        Subsignal("info", Pins(32)),
         Subsignal("version", Pins(32)),
-        Subsignal("config",  Pins(8)),
+        Subsignal("config", Pins(8)),
     ),
 ] + [_wb_pads(f"{name}_wb") for name, _, _ in WB_SLAVES]
 
 
-def _stub_build(platform, fragment, build_dir="build", build_name="openaudio_soc", run=True, **kwargs):
+def _stub_build(
+    platform,
+    fragment,
+    build_dir="build",
+    build_name="openaudio_soc",
+    run=True,
+    **kwargs,
+):
     """HDL-only build: write the Verilog of the SoC, run no vendor tool."""
     os.makedirs(build_dir, exist_ok=True)
     if not isinstance(fragment, _Fragment):
@@ -107,7 +126,7 @@ def _stub_build(platform, fragment, build_dir="build", build_name="openaudio_soc
 
 
 class LatticeStub(LatticePlatform):
-    default_clk_name   = "clk_sys"
+    default_clk_name = "clk_sys"
     default_clk_period = 1e9 / SYS_CLK_FREQ
 
     def __init__(self):
@@ -118,7 +137,7 @@ class LatticeStub(LatticePlatform):
 
 
 class XilinxStub(XilinxPlatform):
-    default_clk_name   = "clk_sys"
+    default_clk_name = "clk_sys"
     default_clk_period = 1e9 / SYS_CLK_FREQ
 
     def __init__(self):
@@ -133,19 +152,51 @@ PLATFORMS = {"lattice": LatticeStub, "xilinx": XilinxStub}
 
 # -- CSRs ----------------------------------------------------------------------------
 
+
 class CoreCSRs(LiteXModule):
     """Identification and configuration of the OpenAudioFPGA core."""
 
     def __init__(self, pads):
-        self.info = CSRStatus(fields=[
-            CSRField("tdm_lines_in",  size=8, offset=0,  description="TDM8 input lines of the routing matrix (8 sources each)."),
-            CSRField("tdm_lines_out", size=8, offset=8,  description="TDM8 output lines of the routing matrix (8 destinations each)."),
-            CSRField("aes50_ports",   size=4, offset=16, description="Number of AES50 cores."),
-            CSRField("aes67",         size=1, offset=20, description="1 = with AES67 core (bus window aes67)."),
-            CSRField("platform",      size=8, offset=24, description="Platform: 1 = X32 Lattice ECP5, 2 = X32 Xilinx Spartan-3A."),
-        ], description="Build information (VHDL generics).")
+        self.info = CSRStatus(
+            fields=[
+                CSRField(
+                    "tdm_lines_in",
+                    size=8,
+                    offset=0,
+                    description="TDM8 input lines of the routing matrix (8 sources each).",
+                ),
+                CSRField(
+                    "tdm_lines_out",
+                    size=8,
+                    offset=8,
+                    description="TDM8 output lines of the routing matrix (8 destinations each).",
+                ),
+                CSRField(
+                    "aes50_ports",
+                    size=4,
+                    offset=16,
+                    description="Number of AES50 cores.",
+                ),
+                CSRField(
+                    "aes67",
+                    size=1,
+                    offset=20,
+                    description="1 = with AES67 core (bus window aes67).",
+                ),
+                CSRField(
+                    "platform",
+                    size=8,
+                    offset=24,
+                    description="Platform: 1 = X32 Lattice ECP5, 2 = X32 Xilinx Spartan-3A.",
+                ),
+            ],
+            description="Build information (VHDL generics).",
+        )
         self.version = CSRStatus(32, description="Gateware version (VHDL constant).")
-        self.config = CSRStorage(8, description="Configuration bits (cfg_bits_o of the core; was address 255 of the old routing SPI protocol).")
+        self.config = CSRStorage(
+            8,
+            description="Configuration bits (cfg_bits_o of the core; was address 255 of the old routing SPI protocol).",
+        )
 
         # # #
 
@@ -163,11 +214,12 @@ class CoreCSRs(LiteXModule):
 
 # -- clock / reset ---------------------------------------------------------------------
 
+
 class _CRG(LiteXModule):
     """sys clock from the clk_sys pad (the top level owns the clocking)."""
 
     def __init__(self, platform):
-        self.rst    = Signal()
+        self.rst = Signal()
         self.cd_sys = ClockDomain()
 
         # # #
@@ -189,20 +241,24 @@ def _wire_master_to_pads(soc, iface, pads):
 
 # -- SoC -----------------------------------------------------------------------------
 
+
 class OpenAudioSoC(SoCCore):
     def __init__(self, platform, sys_clk_freq=SYS_CLK_FREQ):
-        SoCCore.__init__(self, platform, sys_clk_freq,
-            cpu_type                 = "None",
+        SoCCore.__init__(
+            self,
+            platform,
+            sys_clk_freq,
+            cpu_type="None",
             # one master: the shared interconnect, which (unlike the crossbar) has the bus
             # timeout: an access without answer ends with err after 1e6 clocks (20 ms) and
             # counts in ctrl_bus_errors
-            bus_interconnect         = "shared",
-            integrated_rom_size      = 0,
-            integrated_sram_size     = 0,
-            integrated_main_ram_size = 0,
-            ident                    = "",
-            with_uart                = False,
-            with_timer               = False,
+            bus_interconnect="shared",
+            integrated_rom_size=0,
+            integrated_sram_size=0,
+            integrated_main_ram_size=0,
+            ident="",
+            with_uart=False,
+            with_timer=False,
         )
         self.add_config("identifier", "OpenAudioFPGA")
         # fixed CSR banks: ctrl first (LiteX convention, ctrl_scratch at 0x4), then core
@@ -213,38 +269,49 @@ class OpenAudioSoC(SoCCore):
 
         # SPI -> Wishbone master. MISO is a plain output (no tristate): the X32 tops
         # drive the MISO pin themselves, with the chip select.
-        self.spibone = SPIBone(platform.request("spibone"), with_burst=True, with_tristate=False)
+        self.spibone = SPIBone(
+            platform.request("spibone"), with_burst=True, with_tristate=False
+        )
         self.bus.add_master(name="spibone", master=self.spibone.bus)
 
         self.core = CoreCSRs(platform.request("core"))
 
         for name, origin, size in WB_SLAVES:
             iface = wishbone.Interface(data_width=32, adr_width=30)
-            self.bus.add_slave(name=name, slave=iface,
-                region=SoCRegion(origin=origin, size=size, cached=False))
+            self.bus.add_slave(
+                name=name,
+                slave=iface,
+                region=SoCRegion(origin=origin, size=size, cached=False),
+            )
             _wire_master_to_pads(self, iface, platform.request(f"{name}_wb"))
 
 
 # -- main ----------------------------------------------------------------------------
 
+
 def build(family, output_dir):
     platform = PLATFORMS[family]()
     soc = OpenAudioSoC(platform)
-    builder = Builder(soc,
-        output_dir       = output_dir,
-        compile_software = False,
-        compile_gateware = False,
-        csr_json         = os.path.join(output_dir, "csr.json"),
-        csr_csv          = os.path.join(output_dir, "csr.csv"),
+    builder = Builder(
+        soc,
+        output_dir=output_dir,
+        compile_software=False,
+        compile_gateware=False,
+        csr_json=os.path.join(output_dir, "csr.json"),
+        csr_csv=os.path.join(output_dir, "csr.csv"),
     )
     builder.build(build_name="openaudio_soc", run=False)
     print(f"{family}: {output_dir}/gateware/openaudio_soc.v, {output_dir}/csr.csv")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate the OpenAudioFPGA control SoC (SPIBone + Wishbone)")
+    parser = argparse.ArgumentParser(
+        description="Generate the OpenAudioFPGA control SoC (SPIBone + Wishbone)"
+    )
     parser.add_argument("--family", default="all", choices=["lattice", "xilinx", "all"])
-    parser.add_argument("--output-dir", default=None, help="output directory (single family only)")
+    parser.add_argument(
+        "--output-dir", default=None, help="output directory (single family only)"
+    )
     args = parser.parse_args()
 
     families = list(PLATFORMS) if args.family == "all" else [args.family]

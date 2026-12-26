@@ -1,32 +1,32 @@
--- 
---   ____                  __   ______ ___  
---  / __ \                 \ \ / /___ \__ \ 
+--
+--   ____                  __   ______ ___
+--  / __ \                 \ \ / /___ \__ \
 -- | |  | |_ __   ___ _ __  \ V /  __) | ) |
--- | |  | | '_ \ / _ \ '_ \  > <  |__ < / / 
--- | |__| | |_) |  __/ | | |/ . \ ___) / /_ 
+-- | |  | | '_ \ / _ \ '_ \  > <  |__ < / /
+-- | |__| | |_) |  __/ | | |/ . \ ___) / /_
 --  \____/| .__/ \___|_| |_/_/ \_\____/____|
---        | |                               
---        |_|                               
--- 
+--        | |
+--        |_|
+--
 -- OpenX32 - The OpenSource Operating System for the Behringer X32 Audio Mixing Console
 -- Copyright 2025-2026 OpenMixerProject
 -- https://github.com/OpenMixerProject/OpenX32
--- 
+--
 -- This program is free software; you can redistribute it and/or
 -- modify it under the terms of the GNU General Public License
 -- version 3 as published by the Free Software Foundation.
--- 
+--
 -- This program is distributed in the hope that it will be useful,
 -- but WITHOUT ANY WARRANTY; without even the implied warranty of
 -- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 -- GNU General Public License for more details.
--- 
+--
 --
 -- Audio clock tree of the X32 (512fs / 256fs / fs), frame-locked to the AES67 core
 -- v0.1.0, 11.11.2026
 -- OpenX32 Project
 -- https://github.com/OpenMixerProject/OpenX32
--- 
+--
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -41,7 +41,7 @@ entity audioclk is
 	);
 	port (
 		clock_to_aes67_i : in std_logic;
-		aes67_fs_i : in std_logic; -- frame sync of the AES67 core 
+		aes67_fs_i : in std_logic; -- frame sync of the AES67 core
 		aes67_bclk_i : in std_logic;
 		fs_x_1024_i		: in std_logic; -- 49.152 MHz
 		fs_x_512_o		: out std_logic; -- 24.576 MHz
@@ -91,7 +91,7 @@ begin
 			end if;
 		end if;
 	end process;
-	
+
 	-- output the signals
 	fs_x_512_o <= clk_a;
 	fs_x_256_o <= clk_b;
