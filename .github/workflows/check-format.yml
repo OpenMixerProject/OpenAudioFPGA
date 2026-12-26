@@ -1,0 +1,19 @@
+name: Check formatting
+
+on:
+  push:
+    branches: [ "development-v2" ]
+  pull_request:
+    branches: [ "development-v2" ]
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+    - run: pipx run pre-commit run --all-files --show-diff-on-failure

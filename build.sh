@@ -64,23 +64,35 @@ generate_soc() {
 	for family in lattice xilinx; do
 		"$py" "$aes67" --target aes67_bridge --family $family --no-servo-csr --no-metering-csr \
 			--no-hw-ptp-csr --no-ctrl-csr \
-			>>"$OUT/aes67_bridge.log" 2>&1 \
-			|| { tail -20 "$OUT/aes67_bridge.log"; die "AES67 generate.py ($family) failed"; }
+			>>"$OUT/aes67_bridge.log" 2>&1 ||
+			{
+				tail -20 "$OUT/aes67_bridge.log"
+				die "AES67 generate.py ($family) failed"
+			}
 	done
 	"$py" "$aes67" --target aes67_bridge --family lattice --no-servo-csr --no-metering-csr \
 		--no-ctrl-csr --output-dir "$ROOT/ext/AES67/litex_soc/build/aes67_bridge_lattice_hwptp" \
-		>>"$OUT/aes67_bridge.log" 2>&1 \
-		|| { tail -20 "$OUT/aes67_bridge.log"; die "AES67 generate.py (lattice, hardware PTP) failed"; }
+		>>"$OUT/aes67_bridge.log" 2>&1 ||
+		{
+			tail -20 "$OUT/aes67_bridge.log"
+			die "AES67 generate.py (lattice, hardware PTP) failed"
+		}
 
 	# S16: the AES67 core runs PTP in the FPGA, so its bridge keeps the hardware PTP CSRs
 	"$py" "$aes67" --target aes67_bridge --family xilinx --no-servo-csr --no-metering-csr \
 		--no-ctrl-csr --output-dir "$ROOT/ext/AES67/litex_soc/build/aes67_bridge_xilinx_hwptp" \
-		>>"$OUT/aes67_bridge.log" 2>&1 \
-		|| { tail -20 "$OUT/aes67_bridge.log"; die "AES67 generate.py (xilinx, hardware PTP) failed"; }
+		>>"$OUT/aes67_bridge.log" 2>&1 ||
+		{
+			tail -20 "$OUT/aes67_bridge.log"
+			die "AES67 generate.py (xilinx, hardware PTP) failed"
+		}
 
 	echo "LiteX:   generating the control SoC (log: build/litex_soc.log) ..."
-	"$py" "$ROOT/litex_soc/generate.py" --family all >"$OUT/litex_soc.log" 2>&1 \
-		|| { tail -20 "$OUT/litex_soc.log"; die "litex_soc/generate.py failed"; }
+	"$py" "$ROOT/litex_soc/generate.py" --family all >"$OUT/litex_soc.log" 2>&1 ||
+		{
+			tail -20 "$OUT/litex_soc.log"
+			die "litex_soc/generate.py failed"
+		}
 }
 
 # ---------------------------------------------------------------------------
@@ -91,7 +103,7 @@ check_lattice() {
 	[ -x "$DIAMOND_DIR/bin/lin64/diamondc" ] || die "no bin/lin64/diamondc in DIAMOND_DIR=$DIAMOND_DIR"
 }
 
-build_lattice() {	# build_lattice <platform>
+build_lattice() { # build_lattice <platform>
 	local dir="$ROOT/platforms/$1" impl="$ROOT/platforms/$1/impl1"
 	rm -rf "$impl"
 	(
@@ -129,7 +141,7 @@ vm() {
 		"${ISE_VM_USER:-ise}@$ISE_VM_HOST" "$@" </dev/null
 }
 
-build_xilinx() {	# build_xilinx <platform>
+build_xilinx() { # build_xilinx <platform>
 	local settings="${ISE_VM_SETTINGS:-/opt/Xilinx/14.7/ISE_DS/settings64.sh}"
 	# a leading ~ is the home directory in the VM
 	local dir="${ISE_VM_REPO/#\~/\$HOME}/platforms/$1"
@@ -143,14 +155,17 @@ build_xilinx() {	# build_xilinx <platform>
 	vm "cat \"$dir/build/$1_map.mrp\"" >"$OUT/$1.mrp" 2>/dev/null
 	vm "cat \"$dir/build/$1.twr\"" >"$OUT/$1.twr" 2>/dev/null
 	vm "cat \"$dir/build/$1.bit\"" >"$OUT/$1.bit" 2>/dev/null
-	[ -s "$OUT/$1.bit" ] || { rm -f "$OUT/$1.bit"; rc=1; }
+	[ -s "$OUT/$1.bit" ] || {
+		rm -f "$OUT/$1.bit"
+		rc=1
+	}
 	return $rc
 }
 
 # ---------------------------------------------------------------------------
 # summaries (build_summary.py)
 # ---------------------------------------------------------------------------
-report() {	# report <name> <title> <rc> <family of build_summary.py>
+report() { # report <name> <title> <rc> <family of build_summary.py>
 	echo
 	echo "== $2"
 	if [ "$3" -eq 0 ]; then
@@ -165,12 +180,40 @@ report() {	# report <name> <title> <rc> <family of build_summary.py>
 # ---------------------------------------------------------------------------
 [ $# -eq 1 ] || usage
 case "$1" in
-	lattice) do_lattice=1; do_xilinx=0; do_dls32=0; do_s16=0 ;;
-	xilinx)  do_lattice=0; do_xilinx=1; do_dls32=0; do_s16=0 ;;
-	dls32)   do_lattice=0; do_xilinx=0; do_dls32=1; do_s16=0 ;;
-	s16)     do_lattice=0; do_xilinx=0; do_dls32=0; do_s16=1 ;;
-	all|both) do_lattice=1; do_xilinx=1; do_dls32=0; do_s16=0 ;;
-	litex)   mkdir -p "$OUT"; generate_soc; exit 0 ;;
+	lattice)
+		do_lattice=1
+		do_xilinx=0
+		do_dls32=0
+		do_s16=0
+		;;
+	xilinx)
+		do_lattice=0
+		do_xilinx=1
+		do_dls32=0
+		do_s16=0
+		;;
+	dls32)
+		do_lattice=0
+		do_xilinx=0
+		do_dls32=1
+		do_s16=0
+		;;
+	s16)
+		do_lattice=0
+		do_xilinx=0
+		do_dls32=0
+		do_s16=1
+		;;
+	all | both)
+		do_lattice=1
+		do_xilinx=1
+		do_dls32=0
+		do_s16=0
+		;;
+	litex)
+		mkdir -p "$OUT"
+		generate_soc; exit 0
+		;;
 	*) usage ;;
 esac
 
@@ -200,7 +243,8 @@ pid_xilinx=""
 if [ $do_lattice -eq 1 ]; then
 	rm -f "$OUT"/x32_lattice.*
 	echo "Lattice: building x32_lattice with Diamond (log: build/x32_lattice.log) ..."
-	build_lattice x32_lattice & pid_lattice=$!
+	build_lattice x32_lattice &
+	pid_lattice=$!
 fi
 if [ $do_dls32 -eq 1 ]; then
 	rm -f "$OUT"/dls32_lattice.*
@@ -211,7 +255,8 @@ fi
 if [ $do_xilinx -eq 1 ]; then
 	rm -f "$OUT"/x32_spartan.*
 	echo "Xilinx:  building x32_spartan in the VM $ISE_VM_HOST (log: build/x32_spartan.log) ..."
-	build_xilinx x32_spartan & pid_xilinx=$!
+	build_xilinx x32_spartan &
+	pid_xilinx=$!
 fi
 if [ $do_s16 -eq 1 ]; then
 	rm -f "$OUT"/s16_spartan.*
@@ -219,8 +264,14 @@ if [ $do_s16 -eq 1 ]; then
 	build_xilinx s16_spartan
 	rc_s16=$?
 fi
-[ -n "$pid_lattice" ] && { wait "$pid_lattice"; rc_lattice=$?; }
-[ -n "$pid_xilinx" ] && { wait "$pid_xilinx"; rc_xilinx=$?; }
+[ -n "$pid_lattice" ] && {
+	wait "$pid_lattice"
+	rc_lattice=$?
+}
+[ -n "$pid_xilinx" ] && {
+	wait "$pid_xilinx"
+	rc_xilinx=$?
+}
 
 [ $do_lattice -eq 1 ] && report x32_lattice "X32 / Lattice ECP5 LFE5U-25F" $rc_lattice lattice
 [ $do_xilinx -eq 1 ] && report x32_spartan "X32 / Xilinx Spartan-3A XC3S1400A" $rc_xilinx xilinx

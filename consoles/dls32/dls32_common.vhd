@@ -262,7 +262,7 @@ begin
 		aes50_clk_b_tx_en_o <= c50_clk_b_tx_en(0);
 		aes50_clk_a_rx_nen_o <= '0';
 		aes50_clk_b_rx_nen_o <= '0';
-		
+
 
 		-- prevent aes50 cores from resetting the phys at reset when switching mode
 		process (clk_50m_i)
